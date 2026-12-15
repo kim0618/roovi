@@ -1,62 +1,73 @@
-import { router } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { TabList, TabSlot, Tabs, TabTrigger, type TabTriggerSlotProps } from 'expo-router/ui';
+import { type ComponentProps } from 'react';
 import { Pressable, StyleSheet, Text, View, type PressableProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useUnreadCount } from '@/data/api';
+import { useUnreadCount, useUploadLock } from '@/data/api';
 import { theme } from '@/ui/kit';
+import { openUploadSheet } from '@/lib/startUpload';
 
-/** 하단 탭: 룸 / + / 알림 / 나 */
+type IconName = ComponentProps<typeof Ionicons>['name'];
+
+/** 하단 탭 5칸: ROOMS / STORY / + / ALERTS / ME (12/14, 가운데 +가 정확히 가운데 오게 5칸) */
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const unread = useUnreadCount();
+  const locked = !!useUploadLock();
   return (
     <Tabs>
       <TabSlot style={{ flex: 1 }} />
-      <TabList style={[st.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      <TabList style={[st.bar, { paddingBottom: Math.max(insets.bottom, 6) }]}>
         <TabTrigger name="rooms" href="/rooms" asChild>
-          <TabButton label="룸" />
+          <TabButton label="ROOMS" a11y="룸" icon="albums" />
         </TabTrigger>
-        <Pressable style={st.item} onPress={() => router.push('/upload')} accessibilityLabel="사진 올리기">
-          <View style={st.plus}>
-            <Text style={st.plusText}>＋</Text>
+        <TabTrigger name="stories" href="/stories" asChild>
+          <TabButton label="STORY" a11y="STORY" icon="layers" />
+        </TabTrigger>
+        <Pressable style={st.item} onPress={() => openUploadSheet()} accessibilityLabel="사진 올리기">
+          <View style={[st.plus, locked && { opacity: 0.4 }]}>
+            <Ionicons name="add" size={26} color="#fff" />
           </View>
         </Pressable>
         <TabTrigger name="notifications" href="/notifications" asChild>
-          <TabButton label="알림" badge={unread} />
+          <TabButton label="ALERTS" a11y="알림" icon="notifications" badge={unread} />
         </TabTrigger>
         <TabTrigger name="me" href="/me" asChild>
-          <TabButton label="나" />
+          <TabButton label="ME" a11y="나" icon="person-circle" />
         </TabTrigger>
       </TabList>
     </Tabs>
   );
 }
 
-type Props = TabTriggerSlotProps & { label: string; badge?: number };
+// 탭 글자는 영어 대문자로 통일(12/14 사용자 결정, STORY와 맞춤). 화면 낭독용 이름은 한국어 그대로
+type Props = TabTriggerSlotProps & { label: string; a11y: string; icon: IconName; badge?: number };
 
-function TabButton({ label, badge, isFocused, ...rest }: Props) {
+/** 선택된 탭은 채운 아이콘 + 흰 글자, 나머지는 테두리 아이콘 + 흐린 글자 */
+function TabButton({ label, a11y, icon, badge, isFocused, ...rest }: Props) {
+  const color = isFocused ? theme.text : theme.faint;
   return (
-    <Pressable {...(rest as PressableProps)} style={st.item}>
+    <Pressable {...(rest as PressableProps)} style={st.item} accessibilityLabel={a11y}>
       <View>
-        <Text style={[st.label, isFocused && st.labelOn]}>{label}</Text>
+        <Ionicons name={(isFocused ? icon : `${icon}-outline`) as IconName} size={24} color={color} />
         {!!badge && (
           <View style={st.badge}>
             <Text style={st.badgeText}>{badge}</Text>
           </View>
         )}
       </View>
+      <Text style={[st.label, { color }, isFocused && st.labelOn]}>{label}</Text>
     </Pressable>
   );
 }
 
 const st = StyleSheet.create({
-  bar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.line, backgroundColor: theme.bg, paddingTop: 8 },
-  item: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 44 },
-  label: { fontSize: 14, color: theme.faint, fontWeight: '500' },
-  labelOn: { color: theme.text, fontWeight: '700' },
-  plus: { width: 44, height: 36, borderRadius: 12, backgroundColor: theme.primary, alignItems: 'center', justifyContent: 'center' },
-  plusText: { color: '#fff', fontSize: 20, fontWeight: '600', marginTop: -2 },
-  badge: { position: 'absolute', top: -9, right: -22, backgroundColor: theme.primary, borderRadius: 9, minWidth: 18, height: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  badgeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  bar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.line, backgroundColor: theme.bg, paddingTop: 6 },
+  item: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 48, gap: 2 },
+  label: { fontSize: 9.5, fontWeight: '600', letterSpacing: 0.6 },
+  labelOn: { fontWeight: '700' },
+  plus: { width: 46, height: 34, borderRadius: 12, backgroundColor: theme.primary, alignItems: 'center', justifyContent: 'center' },
+  badge: { position: 'absolute', top: -5, right: -11, backgroundColor: theme.primary, borderRadius: 9, minWidth: 18, height: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, borderWidth: 2, borderColor: theme.bg },
+  badgeText: { color: '#fff', fontSize: 10, fontWeight: '700' },
 });

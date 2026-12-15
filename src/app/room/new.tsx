@@ -1,11 +1,18 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { createRoom, getMe, useQuery } from '@/data/api';
-import { Btn, Field, notify, RoomCover, Screen, T } from '@/ui/kit';
+import { Btn, notify, Notice, Screen, theme } from '@/ui/kit';
 
-/** 룸 만들기: 이름 + 대표 이미지 → 바로 초대 화면으로 */
+const MAX = 20;
+const IDEAS = ['대학 동기', '우리 가족', '나만의 기록', '여행', '운동 메이트'];
+
+/**
+ * 룸 만들기 (12/15): 이름 하나만 크게 쓰고 바로 초대로
+ * - 홈 카드의 얼굴은 그 룸의 가장 최근 사진이라 대표 이미지는 고르지 않는다(눌러도 안 되던 빈 상자 삭제)
+ * - 설명 줄 없음. 이름 예시는 누르면 채워지는 알약으로, 5개를 다 만들었을 때만 안내
+ */
 export default function NewRoom() {
   const me = useQuery(getMe);
   const [name, setName] = useState('');
@@ -28,29 +35,43 @@ export default function NewRoom() {
           }}
         />
       }>
-      <View style={{ alignItems: 'center', gap: 8, marginVertical: 8 }}>
-        <RoomCover color="#e3e3e3" size={96} />
-        <T small sub>
-          대표 이미지 고르기
-        </T>
+      {full && <Notice tone="warn">룸은 5개까지 만들 수 있어요</Notice>}
+      <View style={[st.wrap, full && { opacity: 0.4 }]} pointerEvents={full ? 'none' : 'auto'}>
+        <TextInput
+          value={name}
+          onChangeText={setName}
+          placeholder="룸 이름"
+          placeholderTextColor={theme.faint}
+          maxLength={MAX}
+          autoFocus={!full}
+          accessibilityLabel="룸 이름"
+          style={[st.input, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+        />
+        <View style={[st.line, !!name && { backgroundColor: theme.primaryText }]} />
+        {name.length >= MAX * 0.8 && (
+          <Text style={st.count}>
+            {name.length}/{MAX}
+          </Text>
+        )}
+        <View style={st.ideas}>
+          {IDEAS.map((v) => (
+            <Pressable key={v} onPress={() => setName(v)} accessibilityRole="button" style={({ pressed }) => [st.idea, name === v && st.ideaOn, pressed && { opacity: 0.7 }]}>
+              <Text style={[st.ideaText, name === v && { color: theme.text }]}>{v}</Text>
+            </Pressable>
+          ))}
+        </View>
       </View>
-      <Field label="룸 이름" value={name} onChange={setName} placeholder="예: 대학 동기, 우리 가족, 나만의 기록" maxLength={20} />
-      <View style={{ gap: 4 }}>
-        <T small sub>
-          · 최대 10명까지 들어올 수 있어요
-        </T>
-        <T small sub>
-          · 혼자 쓰는 개인 룸으로 써도 돼요
-        </T>
-        <T small sub>
-          · 만든 룸 {me.data?.ownedCount ?? '-'}/5
-        </T>
-      </View>
-      {full && (
-        <T small danger>
-          룸은 5개까지 만들 수 있어요.
-        </T>
-      )}
     </Screen>
   );
 }
+
+const st = StyleSheet.create({
+  wrap: { alignItems: 'center', paddingTop: 48, gap: 0 },
+  input: { width: '100%', textAlign: 'center', color: theme.text, fontSize: 28, fontWeight: '800', letterSpacing: -0.6, paddingVertical: 8 },
+  line: { width: 160, height: 2, borderRadius: 1, backgroundColor: theme.line, marginTop: 4 },
+  count: { color: theme.faint, fontSize: 12, marginTop: 8 },
+  ideas: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 28, paddingHorizontal: 8 },
+  idea: { height: 34, paddingHorizontal: 14, borderRadius: 17, borderWidth: 1, borderColor: theme.line, justifyContent: 'center' },
+  ideaOn: { borderColor: theme.primaryText },
+  ideaText: { color: theme.sub, fontSize: 14 },
+});

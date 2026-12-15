@@ -1,11 +1,14 @@
 // 공통 부품. 색은 palette.ts의 색표에서 온다 (밝은 화면/다크모드).
 
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { isValidElement, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type ViewStyle } from 'react-native';
+import { isValidElement, type ComponentProps, type ReactNode } from 'react';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { showConfirm, showToast } from '@/lib/overlay';
+import { NETWORK_ERROR, refetch } from '@/data/api';
 import type { User } from '@/data/types';
 
 import { buildTheme } from './palette';
@@ -33,6 +36,12 @@ export function setNavRef(ref: NavRef) {
   navRef = ref;
 }
 
+/** n개 화면을 한 번에 닫는다(예: 신고 → 사진 상세까지 닫고 그 전 화면으로). 쌓인 게 모자라면 fallback으로 */
+export function goBackBy(n: number, fallback: string) {
+  if (stackDepth(navRef?.getRootState?.()) > n) router.dismiss(n);
+  else router.replace(fallback);
+}
+
 export function goBack(fallback = '/rooms') {
   // 주소로 바로 들어오면 웹 브라우저 기록과 앱 화면 쌓임이 달라 router.canGoBack()이 틀릴 수 있어,
   // 쌓인 화면이 실제로 2개 이상일 때만 뒤로 간다
@@ -40,37 +49,39 @@ export function goBack(fallback = '/rooms') {
   else router.replace(fallback);
 }
 
-// ---------- 알림창 (웹에서는 브라우저 기본창) ----------
+// ---------- 알림 (12/15: 브라우저 기본창 대신 앱 안 토스트·확인창, src/ui/Overlay.tsx) ----------
 
 export function notify(message: string) {
-  if (Platform.OS === 'web') window.alert(message);
-  else Alert.alert('', message);
+  showToast(message);
 }
 
 export function confirmAsk(message: string, onYes: () => void, yesLabel = '확인') {
-  if (Platform.OS === 'web') {
-    if (window.confirm(message)) onYes();
-    return;
-  }
-  Alert.alert('', message, [
-    { text: '취소', style: 'cancel' },
-    { text: yesLabel, style: 'destructive', onPress: onYes },
-  ]);
+  showConfirm({ message, onYes, yesLabel });
 }
 
 // ---------- 화면 틀 ----------
 
-/** 웹에서는 가운데 휴대폰 폭으로 보여 준다 */
+/**
+ * 웹 화면 틀. 폰에서는 화면에 꽉 차게(최대 480).
+ * PC·태블릿처럼 넓고 높은 창에서는 실제 폰 크기 390×844로 가운데 고정해서, 보는 비율이 폰과 같게 한다(12/15)
+ */
+const PHONE = { w: 390, h: 844 };
 export function Frame({ children }: { children: ReactNode }) {
+  const win = useWindowDimensions();
+  const desk = Platform.OS === 'web' && win.width >= 600 && win.height >= 640;
   return (
-    <View style={s.outside}>
-      <View style={s.frame}>{children}</View>
+    <View style={[s.outside, desk && { justifyContent: 'center' }]}>
+      <View style={desk ? [s.phone, { height: Math.min(PHONE.h, win.height - 32) }] : s.frame}>{children}</View>
     </View>
   );
 }
 
 /** 이름 글꼴 (Fraunces SemiBold Italic, _layout에서 불러온다) */
 export const WORDMARK_FONT = 'Fraunces_600SemiBold_Italic';
+/** 폴라로이드 아래 손글씨 (앱 시작 때 _layout에서 불러 둔다) */
+export const HAND_FONT = 'NanumPenScript';
+/** 폴라로이드 종이 색 */
+export const PAPER = '#FCFAF5';
 
 /** 이름 글씨의 r·v 색: 검은 바탕·사진 위에서 묻히지 않게 버튼 루비보다 조금 밝게 (#111113 대비 4.7) */
 const ACCENT = theme.dark ? '#F0304F' : theme.primary;
@@ -100,8 +111,45 @@ export function Brand({ size = 28 }: { size?: number }) {
   return <Wordmark size={size * 0.86} />;
 }
 
+/** 뒤로 버튼: 모든 머리줄 공통 (12/14 글자 ← 대신 아이콘) */
+export function BackBtn({ fallback }: { fallback?: string }) {
+  return (
+    <Pressable onPress={() => goBack(fallback)} hitSlop={12} accessibilityRole="button" accessibilityLabel="뒤로" style={{ marginLeft: -6 }}>
+      <Ionicons name="chevron-back" size={26} color={theme.text} />
+    </Pressable>
+  );
+}
+
+/** 머리줄 오른쪽 알약 버튼 (룸 목록 "+ 룸", 룸 화면 "초대") */
+export function PillBtn({ icon, label, a11y, onPress }: { icon: ComponentProps<typeof Ionicons>['name']; label: string; a11y?: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} hitSlop={10} accessibilityRole="button" accessibilityLabel={a11y ?? label} style={({ pressed }) => [s.pill, pressed && { opacity: 0.6 }]}>
+      <Ionicons name={icon} size={16} color={theme.text} />
+      <Text style={s.pillText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** STORY 조각 표지: 1장 전체, 2장 좌우, 3장 왼쪽 큰 1 + 오른쪽 2, 4장 2×2 (빈 칸이 안 남게) */
+export function Collage({ photos, radius = 12, style }: { photos: string[]; radius?: number; style?: ViewStyle }) {
+  const p = photos.slice(0, 4);
+  const cols = p.length <= 1 ? [p] : p.length === 2 ? [[p[0]], [p[1]]] : p.length === 3 ? [[p[0]], [p[1], p[2]]] : [[p[0], p[2]], [p[1], p[3]]];
+  return (
+    <View style={[{ borderRadius: radius, overflow: 'hidden', flexDirection: 'row', gap: 2, backgroundColor: theme.fill }, style]}>
+      {cols.map((col, c) => (
+        <View key={c} style={{ flex: 1, gap: 2 }}>
+          {col.map((uri, i) => (
+            <Image key={i} source={{ uri }} style={{ flex: 1 }} contentFit="cover" transition={150} />
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function Screen({
   brand,
+  tagline = '우리들의 일주일',
   title,
   back = true,
   right,
@@ -111,6 +159,8 @@ export function Screen({
 }: {
   /** 제목 자리에 로고를 보여 준다 (홈) */
   brand?: boolean;
+  /** brand일 때 로고 아래 작은 글자 (홈 "우리들의 일주일", STORY 탭 "STORY") */
+  tagline?: string;
   title?: string;
   back?: boolean;
   right?: ReactNode;
@@ -121,18 +171,18 @@ export function Screen({
   return (
     <SafeAreaView style={s.screen} edges={['top']}>
       {(brand || title !== undefined || back) && (
-        <View style={s.header}>
+        <View style={[s.header, brand && { height: 68 }]}>
           <View style={s.headerSide}>
             {back && (
-              <Pressable onPress={() => goBack()} hitSlop={12}>
-                <Text style={s.headerBack}>←</Text>
-              </Pressable>
+              <BackBtn />
             )}
           </View>
           {brand ? (
-            <View style={{ flex: 1, alignItems: 'center' }}>
-              <Brand size={26} />
-            </View>
+            // 로고를 누르면 홈(룸 목록)으로
+            <Pressable onPress={() => router.navigate('/rooms')} accessibilityRole="link" accessibilityLabel="홈으로" style={{ flex: 1, alignItems: 'center' }}>
+              <Brand size={30} />
+              <Text style={s.tagline}>{tagline}</Text>
+            </Pressable>
           ) : (
             <Text style={s.headerTitle} numberOfLines={1}>
               {title}
@@ -204,17 +254,20 @@ export function Btn({ label, onPress, kind = 'primary', disabled, style }: {
     <Pressable
       onPress={onPress}
       disabled={disabled}
+      hitSlop={kind === 'text' ? 10 : undefined}
       style={({ pressed }) => [
         s.btn,
         kind === 'primary' && { backgroundColor: theme.primary },
         kind === 'secondary' && { backgroundColor: theme.fill },
         kind === 'danger' && { backgroundColor: theme.fill },
-        kind === 'text' && { backgroundColor: 'transparent', paddingVertical: 8 },
+        // 글자 버튼은 좌우 여백 없이 (머리줄 72 칸에서도 한 줄로), 대신 hitSlop으로 누르는 범위를 넓힌다
+        kind === 'text' && { backgroundColor: 'transparent', paddingVertical: 8, paddingHorizontal: 0 },
         disabled && { opacity: 0.35 },
         pressed && { opacity: 0.7 },
         style,
       ]}>
       <Text
+        numberOfLines={1}
         style={[
           s.btnText,
           kind === 'primary' && { color: theme.onPrimary },
@@ -290,7 +343,7 @@ export function Field({ label, value, onChange, placeholder, maxLength, multilin
         multiline={multiline}
         style={[s.input, multiline && { minHeight: 80, textAlignVertical: 'top' }]}
       />
-      {maxLength && (
+      {!!maxLength && value.length >= maxLength * 0.8 && (
         <T small faint style={{ textAlign: 'right' }}>
           {value.length}/{maxLength}
         </T>
@@ -365,11 +418,18 @@ export function Loading() {
   );
 }
 
-export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
+/** 읽기 실패 화면 (12/15): 가운데 아이콘 + 한 줄. 연결 끊김이면 "다시 시도" */
+export function ErrorBox({ message }: { message: string }) {
+  const offline = message === NETWORK_ERROR;
   return (
-    <View style={s.notice}>
+    <View style={{ alignItems: 'center', paddingVertical: 72, paddingHorizontal: 32, gap: 14 }}>
+      <Ionicons name={offline ? 'cloud-offline-outline' : 'image-outline'} size={40} color={theme.faint} />
       <T center>{message}</T>
-      {onRetry && <Btn label="다시 시도" kind="secondary" onPress={onRetry} />}
+      {offline && (
+        <Pressable onPress={refetch} accessibilityRole="button" style={({ pressed }) => [s.retry, pressed && { opacity: 0.7 }]}>
+          <Text style={{ color: theme.text, fontSize: 14, fontWeight: '700' }}>다시 시도</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -397,10 +457,13 @@ export function Empty({ title, desc, action }: { title: string; desc?: string; a
 export const s = StyleSheet.create({
   outside: { flex: 1, backgroundColor: theme.outside, alignItems: 'center' },
   frame: { flex: 1, width: '100%', maxWidth: theme.maxWidth, backgroundColor: theme.bg },
+  phone: { width: PHONE.w, backgroundColor: theme.bg, borderRadius: 28, overflow: 'hidden', borderWidth: 1, borderColor: theme.line },
   screen: { flex: 1, backgroundColor: theme.bg },
   header: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line },
   headerSide: { width: 72 },
-  headerBack: { fontSize: 22, color: theme.text },
+  tagline: { color: theme.sub, fontSize: 11, marginTop: -1, letterSpacing: 0.5 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 3, height: 30, paddingLeft: 9, paddingRight: 11, borderRadius: 15, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.faint },
+  pillText: { color: theme.text, fontSize: 13, fontWeight: '700' },
   headerTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '600', color: theme.text },
   body: { padding: 16, gap: 16, paddingBottom: 48 },
   footer: { padding: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.line, gap: 8 },
@@ -413,4 +476,5 @@ export const s = StyleSheet.create({
   chipOn: { backgroundColor: theme.primary },
   chipText: { fontSize: 14, color: theme.text },
   notice: { backgroundColor: theme.fill, borderRadius: 12, padding: 14, gap: 10 },
+  retry: { height: 40, paddingHorizontal: 20, borderRadius: 20, backgroundColor: theme.fill, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
 });

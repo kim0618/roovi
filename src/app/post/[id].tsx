@@ -1,19 +1,34 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { addComment, blockUser, deletePost, getPost, meId, now, toggleReaction, useQuery, userById } from '@/data/api';
-import { formatAgo, formatExpiry, formatTime, shortLabel } from '@/lib/day';
-import { Avatar, Btn, confirmAsk, goBack, ErrorBox, Field, Loading, notify, Photo, Screen, T, theme } from '@/ui/kit';
+import { addComment, blockUser, deleteComment, deletePost, getPost, meId, now, toggleReaction, useQuery, userById } from '@/data/api';
+import { formatAgo, formatTime, shortLabel, weekdayOf } from '@/lib/day';
+import { Avatar, confirmAsk, ErrorBox, goBack, Loading, Photo, Screen, theme } from '@/ui/kit';
+import { Burst, DoubleTap, StretchDots } from '@/ui/motion';
+import { useBackToClose } from '@/lib/backClose';
+import { showSheet } from '@/lib/overlay';
+import { fileName, savePhoto, tellSaved } from '@/lib/save';
 
 const EMOJIS = ['❤️', '😂', '😮', '😢', '👍', '🎉'];
+const DAY = 24 * 60 * 60 * 1000;
 
-/** 사진 상세: 반응·댓글·저장·신고·삭제, 같은 날 사진 넘기기 */
+/**
+ * 사진 상세 (12/15)
+ * - 머리: 룸 이름 + 날짜, 오른쪽 ⋯ 는 작은 메뉴(저장·신고·차단·삭제)
+ * - 올린 사람 줄 오른쪽에 남은 날 알약("6일 남음", 마지막 날은 루비)
+ * - 사진 위 점으로 그날 몇 번째인지, 사진 양옆을 누르면 이전·다음
+ * - 반응: 누가 했는지 얼굴 겹침 + 이름, 그 아래 이모지 줄(내가 고른 건 루비 밑줄)
+ * - 댓글 입력은 둥근 칸 + 오른쪽 루비 보내기 동그라미
+ */
 export default function PostDetail() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   const q = useQuery(() => getPost(id), [id]);
   const [text, setText] = useState('');
   const [menu, setMenu] = useState(false);
+  const closeMenu = useCallback(() => setMenu(false), []);
+  const dismissMenu = useBackToClose(menu, closeMenu);
 
   if (q.loading) return <Screen title="">{<Loading />}</Screen>;
   if (q.error || !q.data)
@@ -28,38 +43,72 @@ export default function PostDetail() {
   const idx = dayPostIds.indexOf(post.id);
   const prev = dayPostIds[idx - 1];
   const next = dayPostIds[idx + 1];
+  const daysLeft = Math.max(1, Math.floor((expiresAt - now()) / DAY));
+  const lastDay = expiresAt - now() <= DAY;
+  const reactors = [...new Set(post.reactions.flatMap((r) => r.userIds))];
+  const nameOf = (u: string) => (u === meId() ? '나' : userById(u).name);
+  const mineHeart = !!post.reactions.find((r) => r.emoji === '❤️')?.userIds.includes(meId());
+  const go = (to?: string) => to && router.replace(`/post/${to}?from=${idx}`);
+  // 옆으로 밀기: 왼쪽으로 밀면 다음, 오른쪽으로 밀면 이전 (세로 스크롤은 그대로)
+  const swipe = PanResponder.create({
+    onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+    onPanResponderRelease: (_, g) => {
+      if (g.dx < -50) go(next);
+      else if (g.dx > 50) go(prev);
+    },
+  });
+  const showReactors = () =>
+    showSheet(
+      <View style={{ paddingHorizontal: 20, paddingBottom: 6, gap: 14 }}>
+        <Text style={st.sheetTitle}>반응</Text>
+        {reactors.map((u) => (
+          <View key={u} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Avatar user={userById(u)} size={36} />
+            <Text style={[st.cName, { flex: 1, fontSize: 15 }]}>{nameOf(u)}</Text>
+            <Text style={{ fontSize: 20 }}>{post.reactions.filter((r) => r.userIds.includes(u)).map((r) => r.emoji).join(' ')}</Text>
+          </View>
+        ))}
+      </View>,
+    );
+  const send = async () => {
+    if (!text.trim()) return;
+    await addComment(post.id, text.trim());
+    setText('');
+  };
 
   return (
     <Screen
-      title={`${room.name} · ${shortLabel(date)}`}
+      title={`${room.name} · ${shortLabel(date)} ${weekdayOf(date)}`}
       right={
-        <Pressable onPress={() => setMenu(!menu)} hitSlop={10}>
-          <T bold>···</T>
+        <Pressable onPress={() => (menu ? dismissMenu() : setMenu(true))} hitSlop={10} accessibilityRole="button" accessibilityLabel="더 보기">
+          <Ionicons name="ellipsis-horizontal" size={22} color={theme.text} />
         </Pressable>
       }
       footer={
-        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
-          <View style={{ flex: 1 }}>
-            <Field value={text} onChange={setText} placeholder="댓글 남기기" maxLength={200} />
-          </View>
-          <Btn
-            label="보내기"
-            disabled={!text.trim()}
-            style={{ marginBottom: 26 }}
-            onPress={async () => {
-              await addComment(post.id, text.trim());
-              setText('');
-            }}
+        <View style={st.inputRow}>
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            placeholder="댓글 남기기"
+            placeholderTextColor={theme.faint}
+            maxLength={200}
+            onSubmitEditing={send}
+            style={[st.input, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
           />
+          <Pressable onPress={send} disabled={!text.trim()} accessibilityRole="button" accessibilityLabel="보내기" style={[st.send, !text.trim() && { opacity: 0.35 }]}>
+            <Ionicons name="arrow-up" size={18} color="#fff" />
+          </Pressable>
         </View>
       }>
       {menu && (
-        <View style={{ borderWidth: 1, borderColor: theme.line, borderRadius: 12, overflow: 'hidden' }}>
-          <Btn label="이 사진 저장" kind="text" onPress={() => notify('기기에 저장해요. (기능 구현 단계에서 연결)')} />
+        <View style={st.menu}>
+          <MenuItem close={dismissMenu} label="이 사진 저장" icon="download-outline" onPress={async () => tellSaved(await savePhoto(post.photo, fileName('roovi', room.name, date, nameOf(post.authorId))), '사진을 저장했어요')} />
           {mine ? (
-            <Btn
+            <MenuItem
+              close={dismissMenu}
               label="삭제"
-              kind="danger"
+              icon="trash-outline"
+              danger
               onPress={() =>
                 confirmAsk('룸에서 더 이상 보이지 않아요.\n이미 저장한 멤버의 기기에는 남을 수 있어요.', async () => {
                   await deletePost(post.id);
@@ -69,10 +118,12 @@ export default function PostDetail() {
             />
           ) : (
             <>
-              <Btn label="신고" kind="danger" onPress={() => router.push(`/report/${post.id}`)} />
-              <Btn
+              <MenuItem close={dismissMenu} label="신고" icon="flag-outline" danger onPress={() => router.push(`/report/${post.id}`)} />
+              <MenuItem
+                close={dismissMenu}
                 label={`${author.name}님 차단`}
-                kind="danger"
+                icon="remove-circle-outline"
+                danger
                 onPress={() =>
                   confirmAsk(`${author.name}님의 사진과 댓글이 더 이상 보이지 않아요.`, async () => {
                     await blockUser(author.id);
@@ -85,75 +136,97 @@ export default function PostDetail() {
         </View>
       )}
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      {/* 올린 사람 + 남은 날 */}
+      <View style={st.head}>
         <Avatar user={author} size={32} />
-        <T bold>{mine ? '나' : author.name}</T>
-        <T small faint>
-          {formatTime(post.createdAt)}
-        </T>
+        <Text style={st.author}>{mine ? '나' : author.name}</Text>
+        <Text style={st.time}>{formatTime(post.createdAt)}</Text>
+        <View style={{ flex: 1 }} />
+        <View style={[st.left, lastDay && { backgroundColor: theme.primarySoft }]}>
+          <Ionicons name="hourglass-outline" size={12} color={lastDay ? theme.primaryText : theme.sub} />
+          <Text style={[st.leftText, lastDay && { color: theme.primaryText }]}>{lastDay ? '곧 사라져요' : `${daysLeft}일 남음`}</Text>
+        </View>
       </View>
 
-      <Photo uri={post.photo} />
-
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Btn label="‹ 이전" kind="text" disabled={!prev} onPress={() => prev && router.replace(`/post/${prev}`)} />
-        <T small faint style={{ alignSelf: 'center' }}>
-          이날 {idx + 1}/{dayPostIds.length}
-        </T>
-        <Btn label="다음 ›" kind="text" disabled={!next} onPress={() => next && router.replace(`/post/${next}`)} />
-      </View>
-
-      {!!post.message && <T>{post.message}</T>}
-      <T small faint>
-        {formatExpiry(expiresAt)}에 사라져요
-      </T>
-
-      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-        {EMOJIS.map((e) => {
-          const r = post.reactions.find((x) => x.emoji === e);
-          const on = r?.userIds.includes(meId());
-          return (
-            <Pressable
-              key={e}
-              onPress={() => toggleReaction(post.id, e)}
-              style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: on ? theme.primary : theme.fill, flexDirection: 'row', gap: 4 }}>
-              <T>{e}</T>
-              {!!r && <T style={{ color: on ? '#fff' : theme.text }}>{r.userIds.length}</T>}
-            </Pressable>
-          );
-        })}
-      </View>
-      {post.reactions.length > 0 && (
-        <T small sub>
-          {post.reactions.map((r) => `${r.emoji} ${r.userIds.map((u) => (u === meId() ? '나' : userById(u).name)).join(', ')}`).join('   ')}
-        </T>
-      )}
-
-      <View style={{ gap: 12, marginTop: 4 }}>
-        <T small sub bold>
-          댓글 {post.comments.length}
-        </T>
-        {post.comments.length === 0 && (
-          <T small faint>
-            첫 댓글을 남겨 보세요
-          </T>
+      {/* 사진: 위 점 = 그날 몇 번째, 양옆 누르거나 옆으로 밀면 이전·다음, 두 번 톡 = 좋아요 */}
+      <View {...swipe.panHandlers}>
+        <DoubleTap onDouble={() => !mineHeart && toggleReaction(post.id, '❤️')} accessibilityLabel="사진 (두 번 누르면 좋아요)">
+          <Photo uri={post.photo} radius={14} />
+        </DoubleTap>
+        {dayPostIds.length > 1 && (
+          <View style={st.dots} pointerEvents="none">
+            <StretchDots key={post.id} count={dayPostIds.length} index={idx} from={from !== undefined ? Number(from) : undefined} />
+          </View>
         )}
+        {prev && (
+          <Pressable onPress={() => router.replace(`/post/${prev}?from=${idx}`)} accessibilityRole="button" accessibilityLabel="이전 사진" style={[st.side, { left: 0 }]}>
+            <View style={st.sideBtn}>
+              <Ionicons name="chevron-back" size={18} color="#fff" />
+            </View>
+          </Pressable>
+        )}
+        {next && (
+          <Pressable onPress={() => router.replace(`/post/${next}?from=${idx}`)} accessibilityRole="button" accessibilityLabel="다음 사진" style={[st.side, { right: 0, alignItems: 'flex-end' }]}>
+            <View style={st.sideBtn}>
+              <Ionicons name="chevron-forward" size={18} color="#fff" />
+            </View>
+          </Pressable>
+        )}
+      </View>
+
+      {!!post.message && <Text style={st.message}>{post.message}</Text>}
+
+      {/* 반응 */}
+      <View style={{ gap: 10 }}>
+        {reactors.length > 0 && (
+          <Pressable onPress={showReactors} accessibilityRole="button" accessibilityLabel="반응한 사람 보기" style={st.reactors}>
+            <View style={{ flexDirection: 'row' }}>
+              {reactors.slice(0, 4).map((u, i) => (
+                <View key={u} style={{ marginLeft: i ? -7 : 0, borderRadius: 12, borderWidth: 2, borderColor: theme.bg }}>
+                  <Avatar user={userById(u)} size={20} />
+                </View>
+              ))}
+            </View>
+            <Text numberOfLines={1} style={st.reactorText}>
+              {reactors.slice(0, 2).map(nameOf).join(', ')}
+              {reactors.length > 2 ? ` 외 ${reactors.length - 2}명` : ''}
+            </Text>
+            <Ionicons name="chevron-forward" size={14} color={theme.faint} />
+          </Pressable>
+        )}
+        <View style={st.emojis}>
+          {EMOJIS.map((e) => {
+            const r = post.reactions.find((x) => x.emoji === e);
+            const on = !!r?.userIds.includes(meId());
+            return (
+              <Burst key={e} on={on} onPress={() => toggleReaction(post.id, e)} accessibilityLabel={`${e} 반응`} size={40} style={st.emoji}>
+                <Text style={{ fontSize: 22, opacity: r || on ? 1 : 0.55 }}>{e}</Text>
+                <Text style={[st.emojiCount, on && { color: theme.primaryText }]}>{r ? r.userIds.length : ' '}</Text>
+                <View style={[st.underline, on && { backgroundColor: theme.primaryText }]} />
+              </Burst>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* 댓글 */}
+      <View style={{ gap: 14, marginTop: 6 }}>
+        <Text style={st.section}>댓글 {post.comments.length}</Text>
         {post.comments.map((c) => {
           const u = userById(c.authorId);
           return (
-            <View key={c.id} style={{ flexDirection: 'row', gap: 8 }}>
-              <Avatar user={u} size={24} />
-              <View style={{ flex: 1 }}>
-                <T small>
-                  <T small bold>
-                    {c.authorId === meId() ? '나' : u.name}
-                  </T>
-                  {'  '}
-                  {c.text}
-                </T>
-                <T small faint>
-                  {formatAgo(c.createdAt, now())}
-                </T>
+            <View key={c.id} style={{ flexDirection: 'row', gap: 10 }}>
+              <Avatar user={u} size={28} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={st.cName}>
+                  {c.authorId === meId() ? '나' : u.name} <Text style={st.cTime}>{formatAgo(c.createdAt, now())}</Text>
+                  {(c.authorId === meId() || mine) && (
+                    <Text onPress={() => confirmAsk('댓글을 지울까요?', () => deleteComment(post.id, c.id), '삭제')} accessibilityRole="button" accessibilityLabel="댓글 삭제" style={st.cDel}>
+                      {'  '}삭제
+                    </Text>
+                  )}
+                </Text>
+                <Text style={st.cText}>{c.text}</Text>
               </View>
             </View>
           );
@@ -162,3 +235,46 @@ export default function PostDetail() {
     </Screen>
   );
 }
+
+function MenuItem({ label, icon, danger, onPress, close }: { close: (after?: () => void) => void; label: string; icon: 'download-outline' | 'trash-outline' | 'flag-outline' | 'remove-circle-outline'; danger?: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      // 메뉴를 닫는 뒤로 기록 되돌리기가 끝난 뒤에 실행해야 화면 이동이 취소되지 않는다
+      onPress={() => close(onPress)}
+      accessibilityRole="button"
+      style={({ pressed }) => [st.menuItem, pressed && { backgroundColor: 'rgba(255,255,255,0.05)' }]}>
+      <Text style={[st.menuText, danger && { color: theme.danger }]}>{label}</Text>
+      <Ionicons name={icon} size={18} color={danger ? theme.danger : theme.text} />
+    </Pressable>
+  );
+}
+
+const st = StyleSheet.create({
+  sheetTitle: { color: theme.text, fontSize: 16, fontWeight: '700', textAlign: 'center', marginBottom: 2 },
+  cDel: { color: theme.faint, fontSize: 12, fontWeight: '400' },
+  menu: { alignSelf: 'flex-end', width: 200, borderRadius: 14, overflow: 'hidden', backgroundColor: theme.dark ? '#232227' : theme.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.line },
+  menuItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 46, paddingHorizontal: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line },
+  menuText: { color: theme.text, fontSize: 15 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  author: { color: theme.text, fontSize: 15, fontWeight: '700' },
+  time: { color: theme.faint, fontSize: 13 },
+  left: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 24, paddingHorizontal: 9, borderRadius: 12, backgroundColor: theme.fill },
+  leftText: { color: theme.sub, fontSize: 12, fontWeight: '600' },
+  dots: { position: 'absolute', top: 10, alignSelf: 'center', paddingHorizontal: 8, paddingVertical: 6, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.32)' },
+  side: { position: 'absolute', top: 0, bottom: 0, width: '30%', justifyContent: 'center', paddingHorizontal: 8 },
+  sideBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
+  message: { color: theme.text, fontSize: 16, lineHeight: 23 },
+  reactors: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  reactorText: { color: theme.sub, fontSize: 13, flexShrink: 1 },
+  emojis: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 },
+  emoji: { alignItems: 'center', width: 44, gap: 1 },
+  emojiCount: { color: theme.sub, fontSize: 11, fontWeight: '600' },
+  underline: { width: 18, height: 2, borderRadius: 1, backgroundColor: 'transparent', marginTop: 2 },
+  section: { color: theme.sub, fontSize: 13, fontWeight: '700' },
+  cName: { color: theme.text, fontSize: 14, fontWeight: '700' },
+  cTime: { color: theme.faint, fontSize: 12, fontWeight: '400' },
+  cText: { color: theme.text, fontSize: 14, lineHeight: 20 },
+  inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 46, paddingLeft: 16, paddingRight: 5, borderRadius: 23, backgroundColor: theme.fill },
+  input: { flex: 1, color: theme.text, fontSize: 15, paddingVertical: 0, height: 44 },
+  send: { width: 36, height: 36, borderRadius: 18, backgroundColor: theme.primary, alignItems: 'center', justifyContent: 'center' },
+});

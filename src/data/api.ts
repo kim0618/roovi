@@ -29,8 +29,25 @@ function subscribe(l: () => void) {
 
 export class ApiError extends Error {}
 
+/** 연결 끊김 문구. 화면(ErrorBox)은 이 문구일 때 "다시 시도"를 보여 준다 */
+export const NETWORK_ERROR = '연결이 끊겼어요';
+
 function guardNetwork() {
-  if (db.scenario.networkError) throw new ApiError('연결이 끊겼어요. 잠시 후 다시 시도해 주세요.');
+  if (db.scenario.networkError) throw new ApiError(NETWORK_ERROR);
+}
+
+// 시험용(개발 모드만): 화면을 다시 그리지 않고 연결 상태만 바꾼다. 실제로 연결이 조용히 돌아온 뒤 "다시 시도"를 누르는 상황을 흉내 낸다
+if (__DEV__ && typeof window !== 'undefined') (window as unknown as { __rooviSetOffline: (v: boolean) => void }).__rooviSetOffline = (v) => (db.scenario.networkError = v);
+
+/** 화면에 떠 있는 데이터를 전부 다시 읽는다("다시 시도") */
+export function refetch() {
+  changed();
+}
+
+/** 올리기가 막힌 이유(차단·10장 다 씀·룸 없음). 바뀌면 화면이 다시 그린다 */
+export function useUploadLock() {
+  useSyncExternalStore(subscribe, () => version, () => version);
+  return uploadLockReason();
 }
 
 type Query<T> = { data: T | undefined; error: string | undefined; loading: boolean };
@@ -73,12 +90,24 @@ function myMembership(room: Room): Membership | undefined {
 function canView(p: Post, room: Room): boolean {
   if (p.deleted) return false;
   if (db.blocked.includes(p.authorId)) return false;
+  // 내가 신고한 사진은 내 화면에서 가린다(운영자 확인과 별개)
+  if (db.reports.some((r) => r.postId === p.id && r.reporterId === db.ME)) return false;
   const m = myMembership(room);
   if (!m) return false;
   const date = recordDateOf(p.createdAt);
   if (expiresAtOf(date) <= now()) return false;
   const visibleFrom = m.includeJoinDay ? dayStartOf(recordDateOf(m.joinedAt)) : m.joinedAt;
   return p.createdAt >= visibleFrom;
+}
+
+/** 화면에 내보낼 사진: 차단한 사람의 댓글·반응은 뺀다(원본은 그대로) */
+function scrub(p: Post): Post {
+  if (!db.blocked.length) return p;
+  return {
+    ...p,
+    comments: p.comments.filter((c) => !db.blocked.includes(c.authorId)),
+    reactions: p.reactions.map((r) => ({ ...r, userIds: r.userIds.filter((u) => !db.blocked.includes(u)) })).filter((r) => r.userIds.length > 0),
+  };
 }
 
 function roomOrThrow(id: string) {
@@ -97,10 +126,12 @@ export type RoomSummary = {
   activity: { date: RecordDate; count: number }[];
   lastPost?: { author: User; message: string; createdAt: number };
   /** 볼 수 있는 사진 최신순 (홈 목록에 가로로 보여 준다) */
-  recent: { id: string; photo: string }[];
+  recent: { id: string; photo: string; date: RecordDate }[];
   /** 볼 수 있는 사진 전체 수 */
   photoCount: number;
   unseen: number;
+  /** 멤버 얼굴 줄(홈 카드). 나를 맨 앞에, 오늘 올린 사람은 채운 테두리 */
+  members: { user: User; postedToday: boolean }[];
 };
 
 export async function getRooms(): Promise<RoomSummary[]> {
@@ -117,13 +148,23 @@ export async function getRooms(): Promise<RoomSummary[]> {
         isPersonal: room.members.length === 1,
         activity: dates.map((date) => ({ date, count: visible.filter((p) => recordDateOf(p.createdAt) === date).length })),
         lastPost: last && { author: userById(last.authorId), message: last.message, createdAt: last.createdAt },
-        recent: [...visible].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8).map((p) => ({ id: p.id, photo: p.photo })),
+        recent: [...visible].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8).map((p) => ({ id: p.id, photo: p.photo, date: recordDateOf(p.createdAt) })),
         photoCount: visible.length,
-        unseen: room.id === 'r4' ? 1 : room.id === 'r1' ? 2 : 0,
+        unseen: db.seenRooms.includes(room.id) ? 0 : room.id === 'r4' ? 1 : room.id === 'r1' ? 2 : 0,
+        members: [...room.members]
+          .sort((a, b) => Number(b.userId === meId()) - Number(a.userId === meId()))
+          .map((m) => ({ user: userById(m.userId), postedToday: visible.some((p) => p.authorId === m.userId && recordDateOf(p.createdAt) === dates[0]) })),
       };
     });
   list.sort((a, b) => (b.lastPost?.createdAt ?? b.room.createdAt) - (a.lastPost?.createdAt ?? a.room.createdAt));
   return wait(list);
+}
+
+/** 룸에 들어가면 홈의 "새 사진 N"을 지운다 */
+export function markRoomSeen(roomId: string) {
+  if (db.seenRooms.includes(roomId)) return;
+  db.seenRooms.push(roomId);
+  changed();
 }
 
 // ---------- 룸 화면 ----------
@@ -156,7 +197,7 @@ export async function getRoom(id: string): Promise<RoomDetail> {
   const days = visibleDates(now()).map((date) => ({
     date,
     expiresAt: expiresAtOf(date),
-    posts: visible.filter((p) => recordDateOf(p.createdAt) === date).sort((a, b) => b.createdAt - a.createdAt),
+    posts: visible.filter((p) => recordDateOf(p.createdAt) === date).sort((a, b) => b.createdAt - a.createdAt).map(scrub),
     closed: date !== today,
   }));
   const members = room.members.map((m) => ({
@@ -185,7 +226,7 @@ export async function getPost(id: string): Promise<PostDetail> {
     .filter((p) => p.roomId === room.id && canView(p, room) && recordDateOf(p.createdAt) === date)
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((p) => p.id);
-  return wait({ post, room, author: userById(post.authorId), date, expiresAt: expiresAtOf(date), dayPostIds });
+  return wait({ post: scrub(post), room, author: userById(post.authorId), date, expiresAt: expiresAtOf(date), dayPostIds });
 }
 
 export async function toggleReaction(postId: string, emoji: string) {
@@ -207,6 +248,12 @@ export async function addComment(postId: string, text: string) {
   changed();
 }
 
+export async function deleteComment(postId: string, commentId: string) {
+  const post = db.posts.find((p) => p.id === postId)!;
+  post.comments = post.comments.filter((c) => c.id !== commentId);
+  changed();
+}
+
 export async function deletePost(postId: string) {
   const post = db.posts.find((p) => p.id === postId)!;
   post.deleted = true;
@@ -214,10 +261,12 @@ export async function deletePost(postId: string) {
 }
 
 export async function reportPost(postId: string, reason: string) {
+  if (db.reports.some((r) => r.postId === postId && r.reporterId === db.ME)) throw new ApiError('이미 신고한 사진이에요');
   db.reports.push({ id: `rep${Date.now()}`, postId, reporterId: db.ME, reason, createdAt: now(), status: 'open' });
   const post = db.posts.find((p) => p.id === postId);
   if (post) post.reported = true;
   changed();
+  return post?.roomId;
 }
 
 export async function blockUser(userId: string) {
@@ -237,6 +286,15 @@ export async function getBlocked(): Promise<User[]> {
 
 // ---------- STORY ----------
 
+/**
+ * STORY 대표 사진 자동 선택 (12/14 사용자 결정): 하트를 가장 많이 받은 사진,
+ * 하트가 같거나 하나도 없으면 그중 마지막에 올린 사진. 사람이 직접 바꾸면 그게 우선
+ */
+export function autoPick<P extends Pick<Post, 'createdAt' | 'reactions'>>(choices: P[]): P {
+  const hearts = (p: P) => p.reactions.find((r) => r.emoji === '❤️')?.userIds.length ?? 0;
+  return choices.reduce((best, p) => (hearts(p) > hearts(best) || (hearts(p) === hearts(best) && p.createdAt > best.createdAt) ? p : best));
+}
+
 export type StoryEntry = { user: User; pick: Post; choices: Post[] };
 export type StoryDetail = { room: Room; date: RecordDate; expiresAt: number; entries: StoryEntry[]; joinedMidway: boolean };
 
@@ -250,15 +308,54 @@ export async function getStory(roomId: string, date: RecordDate): Promise<StoryD
   const authors = [...new Set(dayPosts.map((p) => p.authorId))];
   const entries = authors.slice(0, 10).map((uid) => {
     const choices = dayPosts.filter((p) => p.authorId === uid);
-    const pickedId = db.storyPicks[`${roomId}:${date}:${uid}`];
-    return { user: userById(uid), choices, pick: choices.find((c) => c.id === pickedId) ?? choices[choices.length - 1] };
+    const pickedId = db.storyPicks[`${roomId}:${date}:${db.ME}:${uid}`];
+    return { user: userById(uid), choices, pick: choices.find((c) => c.id === pickedId) ?? autoPick(choices) };
   });
   const joinedMidway = !me.includeJoinDay && recordDateOf(me.joinedAt) === date;
   return wait({ room, date, expiresAt: expiresAtOf(date), entries, joinedMidway });
 }
 
+/** STORY 탭: 내 룸들의 마감된 날 STORY를 최신 날짜순으로 (사진이 있는 날만) */
+export type StoryListItem = { room: Room; date: RecordDate; expiresAt: number; picks: { user: User; photo: string }[]; isPersonal: boolean; saved: boolean };
+
+export async function getStories(): Promise<StoryListItem[]> {
+  guardNetwork();
+  const today = recordDateOf(now());
+  const out: StoryListItem[] = [];
+  for (const room of db.rooms.filter((r) => myMembership(r))) {
+    const visible = db.posts.filter((p) => p.roomId === room.id && canView(p, room));
+    for (const date of visibleDates(now())) {
+      if (date === today) continue;
+      const dayPosts = visible.filter((p) => recordDateOf(p.createdAt) === date).sort((a, b) => a.createdAt - b.createdAt);
+      if (!dayPosts.length) continue;
+      const authors = [...new Set(dayPosts.map((p) => p.authorId))].slice(0, 10);
+      const picks = authors.map((uid) => {
+        const choices = dayPosts.filter((p) => p.authorId === uid);
+        const pickedId = db.storyPicks[`${room.id}:${date}:${db.ME}:${uid}`];
+        const pick = choices.find((c) => c.id === pickedId) ?? autoPick(choices);
+        return { user: userById(uid), photo: pick.photo };
+      });
+      out.push({ room, date, expiresAt: expiresAtOf(date), picks, isPersonal: room.members.length === 1, saved: !!db.storySaves[`${room.id}:${date}`] });
+    }
+  }
+  out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.room.name.localeCompare(b.room.name)));
+  return wait(out);
+}
+
+/** STORY를 기기에 저장했다고 표시 (STORY 탭 "저장함"·"저장 안 한 STORY"에 쓰임) */
+export async function markStorySaved(roomId: string, date: RecordDate) {
+  db.storySaves[`${roomId}:${date}`] = true;
+  changed();
+}
+
+/** STORY 대표 사진: 내가 바꿔 둔 게 있으면 그것, 없으면 자동(하트 많은 것) */
+export function storyPickOf<P extends Pick<Post, 'id' | 'authorId' | 'createdAt' | 'reactions'>>(roomId: string, date: RecordDate, choices: P[]): P {
+  const pickedId = db.storyPicks[`${roomId}:${date}:${db.ME}:${choices[0].authorId}`];
+  return choices.find((c) => c.id === pickedId) ?? autoPick(choices);
+}
+
 export async function setStoryPick(roomId: string, date: RecordDate, userId: string, postId: string) {
-  db.storyPicks[`${roomId}:${date}:${userId}`] = postId;
+  db.storyPicks[`${roomId}:${date}:${db.ME}:${userId}`] = postId;
   changed();
 }
 
@@ -275,9 +372,17 @@ export async function getUploadState(): Promise<UploadState> {
   });
 }
 
+/** + 를 눌렀을 때 선택창을 띄울지 바로 판단(웹은 누른 그 자리에서 파일 창을 열어야 해서 기다리지 않는다). 막혔으면 안내 문구 */
+export function uploadLockReason(): string | undefined {
+  if (db.scenario.uploadBlocked) return '지금은 사진을 올릴 수 없어요';
+  if (!db.rooms.some((r) => myMembership(r))) return '먼저 룸을 만들어 주세요';
+  if (db.scenario.dailyLimitReached || db.quota.used >= db.quota.limit) return '오늘은 10장을 모두 올렸어요. 새벽 4시에 다시 채워져요.';
+  return undefined;
+}
+
 export async function uploadPost(photo: string, roomIds: string[], message: string) {
   guardNetwork();
-  if (db.scenario.uploadBlocked) throw new ApiError('지금은 사진을 올릴 수 없어요. 잠시 후 다시 시도해 주세요.');
+  if (db.scenario.uploadBlocked) throw new ApiError('지금은 사진을 올릴 수 없어요');
   if (db.scenario.dailyLimitReached || db.quota.used >= db.quota.limit) throw new ApiError('오늘은 10장을 모두 올렸어요. 새벽 4시에 다시 채워져요.');
   roomIds.forEach((roomId, i) => {
     db.posts.push({
@@ -308,7 +413,8 @@ export async function createRoom(name: string): Promise<Room> {
   const room: Room = {
     id: `r${Date.now()}`,
     name,
-    coverColor: '#e3e3e3',
+    // 사진이 없을 때 동그라미 바탕: 필름 사진 톤의 옅은 색을 돌아가며
+    coverColor: ['#E6DCC8', '#D9CFC4', '#CFD9C4', '#C4D3D9', '#D9C4CC'][db.rooms.length % 5],
     ownerId: db.ME,
     createdAt: now(),
     members: [{ userId: db.ME, joinedAt: now(), includeJoinDay: true }],
@@ -319,7 +425,7 @@ export async function createRoom(name: string): Promise<Room> {
 }
 
 export async function getInvites(roomId: string): Promise<Invite[]> {
-  return wait(db.invites.filter((i) => i.roomId === roomId && !i.revoked));
+  return wait(db.invites.filter((i) => i.roomId === roomId && !i.revoked && i.expiresAt > now() && i.uses < i.maxUses));
 }
 
 export async function createInvite(roomId: string, opts: { hours: number; maxUses: number; includeToday: boolean }): Promise<Invite> {
@@ -352,6 +458,11 @@ export async function getInvite(token: string): Promise<InviteView> {
   guardNetwork();
   const invite = db.invites.find((i) => i.token === token && !i.revoked);
   if (!invite) return wait({ status: 'not_found' as const });
+  const target = db.rooms.find((r) => r.id === invite.roomId);
+  if (!target) return wait({ status: 'not_found' as const });
+  // 이미 들어와 있는 사람은 링크가 만료·다 씀·가득 참이어도 그냥 룸으로 보낸다
+  if (myMembership(target))
+    return wait({ status: 'ok' as const, invite, room: target, inviter: userById(invite.createdBy), memberCount: target.members.length, alreadyMember: true });
   if (invite.expiresAt <= now()) return wait({ status: 'expired' as const });
   if (invite.uses >= invite.maxUses) return wait({ status: 'used_up' as const });
   const room = db.rooms.find((r) => r.id === invite.roomId)!;
@@ -407,13 +518,27 @@ export async function deleteRoom(roomId: string) {
 
 // ---------- 알림 ----------
 
-export async function getNotifications(): Promise<(AppNotification & { roomName: string })[]> {
+export async function getNotifications(): Promise<(AppNotification & { roomName: string; photo?: string })[]> {
   guardNetwork();
   return wait(
-    [...db.notifications]
+    db.notifications
+      .filter((n) => db.rooms.some((r) => r.id === n.roomId && myMembership(r)) && !(n.actorId && db.blocked.includes(n.actorId)))
       .sort((a, b) => b.createdAt - a.createdAt)
-      .map((n) => ({ ...n, roomName: db.rooms.find((r) => r.id === n.roomId)?.name ?? '' })),
+      .map((n) => ({
+        ...n,
+        roomName: db.rooms.find((r) => r.id === n.roomId)?.name ?? '',
+        // 오른쪽 작은 사진(사진에 관한 알림만, 지워진 사진은 없음)
+        photo: db.posts.find((p) => p.id === n.postId && !p.deleted)?.photo,
+      })),
   );
+}
+
+export async function markRead(id: string) {
+  const n = db.notifications.find((x) => x.id === id);
+  if (n && !n.read) {
+    n.read = true;
+    changed();
+  }
 }
 
 export async function markAllRead() {
@@ -434,6 +559,18 @@ export async function getMe(): Promise<User & { roomCount: number; ownedCount: n
     roomCount: db.rooms.filter((r) => myMembership(r)).length,
     ownedCount: db.rooms.filter((r) => r.ownerId === db.ME).length,
   });
+}
+
+/** 내 일주일: 보이는 7일(오래된 날 → 오늘) 날마다 내가 올린 사진 중 가장 최근 한 장 */
+export async function getMyWeek(): Promise<{ date: RecordDate; post?: { id: string; photo: string }; count: number }[]> {
+  const dates = [...visibleDates(now())].reverse();
+  const mine = db.posts.filter((p) => p.authorId === db.ME && db.rooms.some((r) => r.id === p.roomId && canView(p, r))).sort((a, b) => b.createdAt - a.createdAt);
+  return wait(
+    dates.map((date) => {
+      const day = mine.filter((p) => recordDateOf(p.createdAt) === date);
+      return { date, post: day[0] && { id: day[0].id, photo: day[0].photo }, count: new Set(day.map((p) => p.photo)).size };
+    }),
+  );
 }
 
 export async function updateProfile(name: string) {

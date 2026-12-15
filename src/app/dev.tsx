@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import { setScenario, useScenario } from '@/data/api';
 import { Choice, Notice, Row, Screen, SectionTitle, T, ToggleRow } from '@/ui/kit';
-import { CANDIDATES, current, setDesign, type Mode, type PaletteKey } from '@/ui/palette';
+import { current, setDesign, type Mode } from '@/ui/palette';
 
 const SCREENS: [string, string, string][] = [
   ['시작', '첫 화면 (로그인 전, 카카오·Google 로그인)', '/'],
@@ -11,6 +11,7 @@ const SCREENS: [string, string, string][] = [
   ['시작', '약관 동의·나이 확인', '/onboarding/terms'],
   ['시작', '프로필 설정', '/onboarding/profile'],
   ['룸', '룸 목록 (홈)', '/rooms'],
+  ['룸', 'STORY 탭 (마감된 날 모아 보기)', '/stories'],
   ['룸', '룸 만들기', '/room/new'],
   ['룸', '룸 화면: 대학 동기 (활발한 룸, 12/10은 곧 사라짐)', '/room/r1'],
   ['룸', '룸 화면: 주말 러닝 (오늘 중간에 들어옴)', '/room/r4'],
@@ -24,11 +25,14 @@ const SCREENS: [string, string, string][] = [
   ['룸', '룸 설정 (멤버)', '/room/r2/settings'],
   ['초대', '초대받아 들어온 화면 (정상)', '/invite/abc123'],
   ['초대', '초대받아 들어온 화면 (로그인 전, 처음 온 사람)', '/invite/abc123?out=1'],
+  ['초대', '초대받아 들어온 화면 (아직 안 들어간 룸: 들어가기 모션)', '/invite/book42'],
   ['초대', '초대받아 들어온 화면 (만료된 링크)', '/invite/expired1'],
+  ['초대', '초대받아 들어온 화면 (다 쓴 링크)', '/invite/usedup1'],
+  ['초대', '초대받아 들어온 화면 (가득 찬 룸)', '/invite/full1'],
   ['초대', '초대받아 들어온 화면 (없는 링크)', '/invite/nothing'],
   ['기록', '사진 상세 (내 사진)', '/post/p15'],
   ['기록', '사진 상세 (다른 사람 사진)', '/post/p14'],
-  ['기록', '올리기', '/upload'],
+  ['STORY', 'STORY 이미지 1~10명 미리보기', '/dev-story'],
   ['STORY', 'STORY: 대학 동기 12/15 (3명, 지민 2장)', '/room/r1/story/2026-12-15'],
   ['STORY', 'STORY: 대학 동기 12/14 (소라가 들어온 날)', '/room/r1/story/2026-12-14'],
   ['STORY', 'STORY: 나만의 기록 12/14 (개인 룸)', '/room/r3/story/2026-12-14'],
@@ -54,13 +58,8 @@ export default function Dev() {
         <T small>가짜 {'"지금"'}은 2026년 12월 16일(수) 오후 9시 30분이에요. 데이터는 새로 고침하면 처음으로 돌아가요.</T>
       </Notice>
 
-      <SectionTitle>디자인 확인 (바꾸면 새로 고침)</SectionTitle>
-      <T small sub>메인 컬러: {CANDIDATES[current.key].name}</T>
-      <Choice<PaletteKey>
-        options={(['A', 'B', 'C'] as const).map((k) => ({ label: `${k} ${CANDIDATES[k].name.replace(/ #.*/, '')}`, value: k }))}
-        value={current.key}
-        onChange={(k) => setDesign({ key: k })}
-      />
+      <SectionTitle>화면 모드 (바꾸면 새로 고침)</SectionTitle>
+      <T small sub>메인 컬러는 루비로 확정. 기본은 다크, 밝은 화면은 나중에 맞춘다</T>
       <Choice<Mode>
         options={[
           { label: '밝은 화면', value: 'light' },

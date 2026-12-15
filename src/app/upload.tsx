@@ -1,52 +1,64 @@
-import * as ImagePicker from 'expo-image-picker';
-import { useLocalSearchParams } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { NanumPenScript_400Regular } from '@expo-google-fonts/nanum-pen-script/400Regular';
+import { useFonts } from 'expo-font';
+import { Image } from 'expo-image';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { getMyRooms, getUploadState, uploadPost, useQuery } from '@/data/api';
-import { Btn, ErrorBox, goBack, Field, Loading, Notice, notify, Photo, RoomCover, Screen, T, theme } from '@/ui/kit';
+import type { Room } from '@/data/types';
+import { openUploadSheet, pickedPhoto } from '@/lib/startUpload';
+import { Btn, ErrorBox, goBack, Loading, Notice, notify, Screen, T, theme } from '@/ui/kit';
 
-/** 올리기: 사진 고르기 → 보낼 룸 고르기(여러 개) → 한 줄 메시지 */
+const HAND = 'NanumPenScript';
+const INK = '#3B2F27';
+const PAPER = '#FCFAF5';
+const MAX = 80;
+
+/**
+ * 올리기 (12/14 3차): + 를 누르면 [촬영] [앨범에서 고르기] 선택창(src/ui/UploadSheet.tsx) → 고른 사진이 든 이 화면.
+ * 사진 없는 올리기 화면은 없다(주소로 바로 오거나 새로 고침해 사진이 없으면 룸 목록으로).
+ * 올린 사진은 STORY에서 폴라로이드 한 장이 되므로, 올리는 순간부터 폴라로이드에 쓰는 모양
+ * - 가운데 폴라로이드 한 장: 사진 칸(4:5) + 아래 흰 칸에 손글씨로 한 줄
+ * - 보낼 룸은 공유창처럼 룸 커버 동그라미(줄바꿈), 고르면 루비 테두리 + 체크
+ * - 버튼 글자가 보낼 곳을 그대로 보여 줌("제주 여행에 올리기")
+ */
 export default function Upload() {
-  const { room } = useLocalSearchParams<{ room?: string }>();
+  const { room, pick: pickKey } = useLocalSearchParams<{ room?: string; pick?: string }>();
   const state = useQuery(getUploadState);
   const rooms = useQuery(getMyRooms);
-  const [photo, setPhoto] = useState<string>();
+  const [fontsLoaded] = useFonts({ [HAND]: NanumPenScript_400Regular });
+  const [photo, setPhoto] = useState<string | undefined>(() => pickedPhoto(pickKey));
   const [picked, setPicked] = useState<string[]>(room ? [room] : []);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const pick = async (camera: boolean) => {
-    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8, exif: false };
-    const res = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
-    if (!res.canceled) setPhoto(res.assets[0].uri);
-  };
-
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
+  if (!photo) return <Redirect href="/rooms" />;
   if (state.loading || rooms.loading) return <Screen title="올리기">{<Loading />}</Screen>;
   if (state.error) return <Screen title="올리기">{<ErrorBox message={state.error} />}</Screen>;
   const s = state.data!;
   const left = s.limit - s.used;
+  const locked = s.blocked || left <= 0;
+  const target = picked.length === 1 ? rooms.data?.find((r) => r.id === picked[0])?.name : undefined;
+  const label = busy ? '올리는 중…' : picked.length === 0 ? '보낼 룸을 골라 주세요' : target ? `${target}에 올리기` : `${picked.length}개 룸에 올리기`;
 
   return (
     <Screen
       title="올리기"
       footer={
-        <View style={{ gap: 6 }}>
-        {!s.blocked && left > 0 && (!photo || picked.length === 0) && (
-          <T small sub center>
-            {!photo ? '사진을 먼저 골라 주세요' : '보낼 룸을 골라 주세요'}
-          </T>
-        )}
         <Btn
-          label={picked.length > 1 ? `${picked.length}개 룸에 올리기` : '올리기'}
-          disabled={!photo || picked.length === 0 || busy || s.blocked || left <= 0}
+          label={label}
+          disabled={picked.length === 0 || busy || locked}
           onPress={async () => {
             setBusy(true);
             try {
-              await uploadPost(photo!, picked, message.trim());
-              goBack();
+              await uploadPost(photo, picked, message.trim());
+              // 룸 하나에 올렸으면 그 룸으로 가서 올라간 걸 바로 보여 준다(룸 안에서 올렸으면 그대로 돌아감)
+              if (!room && picked.length === 1) router.replace(`/room/${picked[0]}`);
+              else goBack();
             } catch (e) {
               notify(e instanceof Error ? e.message : '올리지 못했어요');
             } finally {
@@ -54,56 +66,96 @@ export default function Upload() {
             }
           }}
         />
-        </View>
       }>
-      {s.blocked && <Notice tone="warn">지금은 사진을 올릴 수 없어요. 잠시 후 다시 시도해 주세요. 이미 올라온 사진은 그대로 볼 수 있어요.</Notice>}
-      {!s.blocked && left <= 0 && <Notice tone="warn">오늘은 10장을 모두 올렸어요. 새벽 4시에 다시 채워져요.</Notice>}
-      {!s.blocked && left > 0 && (
-        <T small sub>
-          오늘 {left}장 더 올릴 수 있어요 (하루 {s.limit}장)
-        </T>
-      )}
+      {s.blocked && <Notice tone="warn">지금은 사진을 올릴 수 없어요</Notice>}
+      {!s.blocked && left <= 0 && <Notice tone="warn">오늘 10장을 다 올렸어요</Notice>}
 
-      {photo ? (
-        <View style={{ gap: 8 }}>
-          <Photo uri={photo} />
-          <Btn label="다른 사진 고르기" kind="text" onPress={() => setPhoto(undefined)} />
-        </View>
-      ) : (
-        <View style={{ flexDirection: 'row', gap: 8, opacity: s.blocked || left <= 0 ? 0.4 : 1 }} pointerEvents={s.blocked || left <= 0 ? 'none' : 'auto'}>
-          <Pressable onPress={() => pick(true)} style={{ flex: 1, aspectRatio: 1, borderRadius: 14, backgroundColor: theme.fill, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-            <T style={{ fontSize: 28 }}>📷</T>
-            <T bold>촬영</T>
-          </Pressable>
-          <Pressable onPress={() => pick(false)} style={{ flex: 1, aspectRatio: 1, borderRadius: 14, backgroundColor: theme.fill, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-            <T style={{ fontSize: 28 }}>🖼️</T>
-            <T bold>앨범에서</T>
+      {/* 폴라로이드: 사진 + 아래 흰 칸에 손글씨 한 줄 */}
+      <View style={st.polaroid}>
+        <View style={st.shot}>
+          <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+          <Pressable onPress={() => openUploadSheet({ title: '사진 바꾸기', onPick: setPhoto })} hitSlop={8} accessibilityRole="button" accessibilityLabel="다른 사진 고르기" style={st.change}>
+            <Ionicons name="images-outline" size={15} color="#fff" />
+            <Text style={st.changeText}>바꾸기</Text>
           </Pressable>
         </View>
-      )}
-
-      <Field value={message} onChange={setMessage} placeholder="한 줄 남기기 (선택)" maxLength={80} />
-
-      <T small sub bold>
-        보낼 룸 {picked.length > 0 && `· ${picked.length}개`}
-      </T>
-      <View style={{ gap: 4 }}>
-        {rooms.data?.map((r) => {
-          const on = picked.includes(r.id);
-          return (
-            <Pressable key={r.id} onPress={() => toggle(r.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
-              <RoomCover uri={r.cover} color={r.coverColor} size={40} />
-              <T style={{ flex: 1 }}>{r.name}</T>
-              <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: on ? theme.primary : theme.line, backgroundColor: on ? theme.primary : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-                {on && <T style={{ color: '#fff', fontSize: 13 }}>✓</T>}
-              </View>
-            </Pressable>
-          );
-        })}
+        <View style={st.caption}>
+          <TextInput
+            value={message}
+            onChangeText={setMessage}
+            placeholder="한 줄 남기기"
+            placeholderTextColor="rgba(59,47,39,0.38)"
+            maxLength={MAX}
+            accessibilityLabel="한 줄 남기기"
+            style={[st.hand, { fontFamily: fontsLoaded ? HAND : undefined }, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+          />
+          {message.length >= MAX * 0.8 && (
+            <Text style={st.count}>
+              {message.length}/{MAX}
+            </Text>
+          )}
+        </View>
       </View>
-      <T small faint>
-        여러 룸에 동시에 보내도 하루 10장 중 1장만 써요. 위치 정보는 지우고 올려요.
-      </T>
+
+      {/* 보낼 룸: 공유창처럼 룸 커버 동그라미 */}
+      <View style={{ gap: 12 }}>
+        <T bold>보낼 룸</T>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 14 }}>
+          {rooms.data?.map((r) => (
+            <RoomPick key={r.id} room={r} on={picked.includes(r.id)} onPress={() => toggle(r.id)} />
+          ))}
+        </View>
+      </View>
     </Screen>
   );
 }
+
+function RoomPick({ room, on, onPress }: { room: Room; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={room.name} style={{ width: 64, alignItems: 'center', gap: 6 }}>
+      <View style={[st.ring, on && { borderColor: theme.primaryText }]}>
+        <View style={[st.cover, { backgroundColor: room.cover ? theme.fill : room.coverColor }]}>
+          {room.cover ? <Image source={{ uri: room.cover }} style={StyleSheet.absoluteFill} contentFit="cover" /> : <Text style={st.initial}>{room.name.slice(0, 1)}</Text>}
+        </View>
+        {on && (
+          <View style={st.check}>
+            <Ionicons name="checkmark" size={13} color="#fff" />
+          </View>
+        )}
+      </View>
+      <Text numberOfLines={1} style={[st.roomName, on && { color: theme.text, fontWeight: '700' }]}>
+        {room.name}
+      </Text>
+    </Pressable>
+  );
+}
+
+const st = StyleSheet.create({
+  polaroid: {
+    alignSelf: 'center',
+    width: '86%',
+    maxWidth: 340,
+    marginTop: 8,
+    padding: 12,
+    paddingBottom: 0,
+    backgroundColor: PAPER,
+    borderRadius: 3,
+    transform: [{ rotate: '-1deg' }],
+    shadowColor: '#000',
+    shadowOpacity: 0.55,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  shot: { width: '100%', aspectRatio: 4 / 5, backgroundColor: '#18171A', overflow: 'hidden' },
+  change: { position: 'absolute', top: 10, right: 10, flexDirection: 'row', alignItems: 'center', gap: 5, height: 30, paddingHorizontal: 11, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.55)' },
+  changeText: { color: '#fff', fontSize: 13, fontWeight: '600' },
+  caption: { height: 64, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  hand: { flex: 1, color: INK, fontSize: 24, paddingVertical: 0 },
+  count: { color: 'rgba(59,47,39,0.45)', fontSize: 11 },
+  ring: { width: 62, height: 62, borderRadius: 31, borderWidth: 2, borderColor: 'transparent', padding: 3 },
+  cover: { flex: 1, borderRadius: 26, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  initial: { color: '#3B2F27', fontSize: 20, fontWeight: '700' },
+  check: { position: 'absolute', right: -2, bottom: -2, width: 22, height: 22, borderRadius: 11, backgroundColor: theme.primary, borderWidth: 2, borderColor: theme.bg, alignItems: 'center', justifyContent: 'center' },
+  roomName: { color: theme.sub, fontSize: 12, maxWidth: 64 },
+});

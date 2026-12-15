@@ -1,18 +1,25 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getRoom, meId, now, toggleReaction, useQuery, type RoomDay, type RoomDetail } from '@/data/api';
+import { getRoom, markRoomSeen, markStorySaved, meId, now, storyPickOf, useQuery, useUploadLock, type RoomDay, type RoomDetail } from '@/data/api';
 import type { Post } from '@/data/types';
-import { DAY, dayNumber, dayStartOf, dayTitle, formatExpiry, formatTime, isLastDay, weekdayOf } from '@/lib/day';
-import { userById } from '@/data/api';
-import { Avatar, Btn, ErrorBox, goBack, Loading, notify, Photo, T, theme } from '@/ui/kit';
+import { DAY, dayNumber, dayStartOf, dayTitle, formatExpiry, isLastDay, weekdayOf } from '@/lib/day';
+import { Avatar, BackBtn, Collage, ErrorBox, HAND_FONT, Loading, notify, T, theme } from '@/ui/kit';
+import { PostCard } from '@/ui/PostCard';
+import { openUploadSheet } from '@/lib/startUpload';
+import { Sand } from '@/ui/motion';
+
+type IconName = ComponentProps<typeof Ionicons>['name'];
 
 /** 룸 화면: 멤버 줄 + 7일 띠 + 날짜별 피드 */
 export default function RoomScreen() {
   const { id, date } = useLocalSearchParams<{ id: string; date?: string }>();
   const q = useQuery(() => getRoom(id), [id]);
+  // 올리기가 막혔으면(10장 다 씀·차단) 버튼을 흐리게. 누르면 이유가 토스트로 뜬다
+  const locked = !!useUploadLock();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const offsets = useRef<Record<string, number>>({});
   const [selected, setSelected] = useState<string | undefined>(date);
@@ -20,28 +27,40 @@ export default function RoomScreen() {
   const jump = (d: string) => {
     setSelected(d);
     const y = offsets.current[d];
-    if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y + 12), animated: true }); // 머리 위 여백(20)을 건너뛰어 날짜 머리가 맨 위에 오게
+    if (y !== undefined) scrollRef.current?.scrollTo({ y, animated: true }); // 날짜 머리가 맨 위에 오게
   };
+
+  useEffect(() => markRoomSeen(id), [id]);
 
   useEffect(() => {
     if (date && q.data) setTimeout(() => jump(date), 300);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date, !!q.data]);
 
+  const shown = q.data ? q.data.days.filter((day) => dayStartOf(day.date) + DAY > q.data!.visibleFrom) : [];
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={['top']}>
       <View style={st.header}>
-        <Pressable onPress={() => goBack()} hitSlop={12}>
-          <T style={{ fontSize: 22 }}>←</T>
-        </Pressable>
-        <T bold style={{ flex: 1, fontSize: 17 }} >
+        <BackBtn />
+        <T bold numberOfLines={1} style={{ flex: 1, fontSize: 17 }}>
           {q.data?.room.name ?? ''}
         </T>
-        <Pressable onPress={() => router.push(`/room/${id}/invite`)} hitSlop={8}>
-          <T bold>초대</T>
-        </Pressable>
-        <Pressable onPress={() => router.push(`/room/${id}/settings`)} hitSlop={8}>
-          <T bold>설정</T>
+        {q.data && (
+          <Pressable
+            onPress={() => openUploadSheet({ roomId: id, roomName: q.data!.room.name, anchor: 'top' })}
+            accessibilityRole="button"
+            accessibilityLabel="이 룸에 사진 올리기"
+            hitSlop={6}
+            style={({ pressed }) => [st.upBtn, locked && { opacity: 0.4 }, pressed && { opacity: 0.8 }]}>
+            <Ionicons name="add" size={18} color="#fff" />
+            <T small bold style={{ color: '#fff' }}>
+              올리기
+            </T>
+          </Pressable>
+        )}
+        <Pressable onPress={() => router.push(`/room/${id}/settings`)} hitSlop={10} accessibilityRole="button" accessibilityLabel="룸 설정">
+          <Ionicons name="ellipsis-horizontal" size={22} color={theme.text} />
         </Pressable>
       </View>
 
@@ -53,26 +72,18 @@ export default function RoomScreen() {
       )}
       {q.data && (
         <>
-          <MemberStrip d={q.data} />
-          <DayStrip days={q.data.days} selected={selected} onSelect={jump} />
-          <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: 60 }}>
-            {q.data.joinedMidway && (
-              <View style={st.midway}>
-                <T small>
-                  {formatTime(q.data.me.joinedAt)}에 들어왔어요. 그 뒤에 올라온 사진부터 보여요.
-                </T>
-              </View>
-            )}
-            {q.data.days.map((day) => (
-              <View key={day.date} onLayout={(e) => (offsets.current[day.date] = e.nativeEvent.layout.y)}>
-                <DaySection roomId={id} day={day} isPersonal={q.data!.members.length === 1} beforeJoin={dayStartOf(day.date) + DAY <= q.data!.visibleFrom} />
-              </View>
-            ))}
-            <View style={{ padding: 24, alignItems: 'center' }}>
-              <T small faint center>
-                7일이 지난 기록은 사라졌어요.{'\n'}보이는 기간 안에 저장한 사진은 기기에 남아 있어요.
-              </T>
-            </View>
+          {/* 멤버 줄·7일 띠도 사진과 같이 스크롤된다(위에 남는 건 얇은 제목 줄뿐) */}
+          <ScrollView ref={scrollRef} stickyHeaderIndices={shown.map((_, k) => 2 + k * 2)} contentContainerStyle={{ paddingBottom: 60 }}>
+            <MemberStrip d={q.data} roomId={id} />
+            <DayStrip days={q.data.days} visibleFrom={q.data.visibleFrom} selected={selected} onSelect={jump} />
+            {/* 들어오기 전 날은 볼 사진이 없으니 아예 빼고, 7일 띠에서도 흐리게 둔다.
+                날짜 머리는 스크롤해도 위에 붙어 있게 따로 꺼낸다(stickyHeaderIndices) */}
+            {shown.flatMap((day) => [
+              <View key={`h${day.date}`} onLayout={(e) => (offsets.current[day.date] = e.nativeEvent.layout.y)} style={st.dayHeadWrap}>
+                <DayHead day={day} />
+              </View>,
+              <DaySection key={day.date} roomId={id} roomName={q.data!.room.name} day={day} isPersonal={q.data!.members.length === 1} />,
+            ])}
           </ScrollView>
         </>
       )}
@@ -81,8 +92,7 @@ export default function RoomScreen() {
 }
 
 /** 멤버 줄: 오늘 올린 사람은 채운 테두리, 안 올린 사람은 점선 */
-function MemberStrip({ d }: { d: RoomDetail }) {
-  const posted = d.members.filter((m) => m.postedToday).length;
+function MemberStrip({ d, roomId }: { d: RoomDetail; roomId: string }) {
   return (
     <View style={st.members}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: 16 }}>
@@ -94,25 +104,34 @@ function MemberStrip({ d }: { d: RoomDetail }) {
             </T>
           </View>
         ))}
+        {/* 멤버 줄 끝 = 초대 (점선 동그라미) */}
+        <Pressable onPress={() => router.push(`/room/${roomId}/invite`)} accessibilityRole="button" accessibilityLabel="초대" style={{ alignItems: 'center', gap: 4, width: 52 }}>
+          <View style={st.inviteBubble}>
+            <Ionicons name="person-add-outline" size={18} color={theme.sub} />
+          </View>
+          <T small sub>
+            초대
+          </T>
+        </Pressable>
       </ScrollView>
-      <T small faint style={{ paddingHorizontal: 16 }}>
-        오늘 {d.members.length}명 중 {posted}명이 올렸어요
-      </T>
     </View>
   );
 }
 
 /** 7일 띠: 왼쪽이 6일 전(곧 사라짐), 오른쪽 끝이 오늘 */
-function DayStrip({ days, selected, onSelect }: { days: RoomDay[]; selected?: string; onSelect: (d: string) => void }) {
+function DayStrip({ days, visibleFrom, selected, onSelect }: { days: RoomDay[]; visibleFrom: number; selected?: string; onSelect: (d: string) => void }) {
   const ordered = [...days].reverse();
+  // 아주 좁은 화면(360 미만)에선 칸이 좁아 "곧 사라짐"이 아무 데서나 꺾이므로 두 줄로 나눠 둔다
+  const narrow = useWindowDimensions().width < 360;
   return (
     <View style={st.strip}>
       {ordered.map((day, i) => {
         const isToday = i === ordered.length - 1;
         const last = i === 0;
         const on = selected ? selected === day.date : isToday;
+        const locked = dayStartOf(day.date) + DAY <= visibleFrom; // 들어오기 전 날
         return (
-          <Pressable key={day.date} onPress={() => onSelect(day.date)} style={[st.cell, on && st.cellOn]}>
+          <Pressable key={day.date} disabled={locked} onPress={() => onSelect(day.date)} style={[st.cell, on && st.cellOn, locked && { opacity: 0.3 }]}>
             <T small faint={!on} style={on ? { color: '#fff' } : undefined}>
               {isToday ? '오늘' : weekdayOf(day.date)}
             </T>
@@ -124,9 +143,9 @@ function DayStrip({ days, selected, onSelect }: { days: RoomDay[]; selected?: st
                 <View key={k} style={[st.dot, on && { backgroundColor: '#fff' }]} />
               ))}
             </View>
-            {last && (
-              <T small style={{ fontSize: 10, color: on ? '#fff' : theme.primaryText }}>
-                곧 사라짐
+            {last && !locked && (
+              <T small center style={{ fontSize: 10, lineHeight: 12, color: on ? '#fff' : theme.primaryText }}>
+                {narrow ? '곧\n사라짐' : '곧 사라짐'}
               </T>
             )}
           </Pressable>
@@ -136,36 +155,50 @@ function DayStrip({ days, selected, onSelect }: { days: RoomDay[]; selected?: st
   );
 }
 
-function DaySection({ roomId, day, isPersonal, beforeJoin }: { roomId: string; day: RoomDay; isPersonal: boolean; beforeJoin: boolean }) {
+/** 날짜 머리 (스크롤하면 위에 붙는다) */
+function DayHead({ day }: { day: RoomDay }) {
+  const lastDay = isLastDay(day.date, now());
+  return (
+    <View style={st.dayHead}>
+      <T bold style={{ fontSize: 17 }}>
+        {dayTitle(day.date, now())}
+      </T>
+      {lastDay && (
+        <Sand fall={10}>
+          <T small style={{ color: theme.primaryText, fontWeight: '600' }}>
+            곧 사라져요 · {formatExpiry(day.expiresAt)}
+          </T>
+        </Sand>
+      )}
+    </View>
+  );
+}
+
+function DaySection({ roomId, roomName, day, isPersonal }: { roomId: string; roomName: string; day: RoomDay; isPersonal: boolean }) {
+  const locked = !!useUploadLock();
   const title = dayTitle(day.date, now());
   const lastDay = isLastDay(day.date, now());
   const today = title === '오늘';
   return (
-    <View style={{ paddingTop: 20 }}>
-      <View style={st.dayHead}>
-        <T bold style={{ fontSize: 17 }}>
-          {title}
-        </T>
-        <T small style={{ color: lastDay ? theme.primaryText : theme.faint, fontWeight: lastDay ? '600' : '400' }}>
-          {lastDay ? `곧 사라져요 · ${formatExpiry(day.expiresAt)}` : `${formatExpiry(day.expiresAt)}까지 보여요`}
-        </T>
-      </View>
+    <View>
 
-      {day.closed && day.posts.length > 0 && <StoryCard roomId={roomId} day={day} isPersonal={isPersonal} lastDay={lastDay} />}
+      {day.closed && day.posts.length > 0 && <StoryCard roomId={roomId} roomName={roomName} day={day} isPersonal={isPersonal} lastDay={lastDay} />}
 
       {day.posts.length === 0 &&
         (today ? (
-          <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
-            <View style={st.emptyToday}>
-              <T sub center>
-                오늘은 아직 아무도 올리지 않았어요
-              </T>
-              <Btn label="첫 사진 올리기" onPress={() => router.push(`/upload?room=${roomId}`)} />
+          <Pressable
+            onPress={() => openUploadSheet({ roomId, roomName })}
+            accessibilityRole="button"
+            accessibilityLabel="오늘 첫 사진 올리기"
+            style={({ pressed }) => [st.emptyToday, locked && { opacity: 0.4 }, pressed && { opacity: 0.7 }]}>
+            <View style={st.emptyPhoto}>
+              <Ionicons name="add" size={34} color={theme.sub} />
             </View>
-          </View>
+            <T style={{ fontFamily: HAND_FONT, fontSize: 24, color: theme.sub }}>오늘의 첫 장</T>
+          </Pressable>
         ) : (
           <T small faint style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
-            {beforeJoin ? '들어오기 전이라 이날 사진은 볼 수 없어요' : '이날은 사진이 없어요'}
+            사진 없음
           </T>
         ))}
 
@@ -176,35 +209,34 @@ function DaySection({ roomId, day, isPersonal, beforeJoin }: { roomId: string; d
   );
 }
 
-function StoryCard({ roomId, day, isPersonal, lastDay }: { roomId: string; day: RoomDay; isPersonal: boolean; lastDay: boolean }) {
-  // 멤버당 최신 1장 (실제 대표 사진은 STORY 화면에서 바꿀 수 있음)
-  const byAuthor = new Map<string, Post>();
-  [...day.posts].reverse().forEach((p) => byAuthor.set(p.authorId, p));
-  const picks = [...byAuthor.values()].slice(0, 4);
+function StoryCard({ roomId, roomName, day, isPersonal, lastDay }: { roomId: string; roomName: string; day: RoomDay; isPersonal: boolean; lastDay: boolean }) {
+  // 멤버마다 자동 대표 사진(하트 가장 많은 것, 없으면 마지막) 1장
+  const byAuthor = new Map<string, Post[]>();
+  day.posts.forEach((p) => byAuthor.set(p.authorId, [...(byAuthor.get(p.authorId) ?? []), p]));
+  const picks = [...byAuthor.values()].map((ps) => storyPickOf(roomId, day.date, ps)).slice(0, 4);
   return (
     <View style={st.story}>
       <Pressable onPress={() => router.push(`/room/${roomId}/story/${day.date}`)} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-        <View style={st.storyThumb}>
-          {picks.map((p) => (
-            <View key={p.id} style={{ width: picks.length === 1 ? '100%' : '50%', height: picks.length <= 2 ? '100%' : '50%' }}>
-              <Photo uri={p.photo} radius={0} ratio={picks.length === 2 ? 0.5 : 1} />
-            </View>
-          ))}
-        </View>
-        <View style={{ flex: 1, gap: 2 }}>
+        <Collage photos={picks.map((p) => p.photo)} radius={10} style={{ width: 56, height: 70 }} />
+        <View style={{ flex: 1 }}>
           <T bold>{isPersonal ? '이날의 STORY' : `이날의 STORY · ${byAuthor.size}명`}</T>
-          <T small sub>
-            {isPersonal ? '하루를 한 장으로' : '한 사람당 한 장씩 모았어요'}
-          </T>
         </View>
-        <T faint>›</T>
+        <Ionicons name="chevron-forward" size={18} color={theme.faint} />
       </Pressable>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Btn label="STORY 저장" kind="secondary" style={{ flex: 1, paddingVertical: 10 }} onPress={() => router.push(`/room/${roomId}/story/${day.date}`)} />
-        <Btn
-          label={`하루치 저장 (${day.posts.length}장)`}
-          kind={lastDay ? 'primary' : 'secondary'}
-          style={{ flex: 1, paddingVertical: 10 }}
+      <View style={st.storyActions}>
+        <SaveBtn
+          icon="image-outline"
+          label="STORY 저장"
+          onPress={() => {
+            markStorySaved(roomId, day.date);
+            notify('STORY 한 장을 기기에 저장해요. (기능 구현 단계에서 연결)');
+          }}
+        />
+        <View style={st.storyDivider} />
+        <SaveBtn
+          icon="download-outline"
+          label={`하루치 저장 · ${day.posts.length}장`}
+          strong={lastDay}
           onPress={() => notify(`${day.posts.length}장을 ZIP으로 저장해요.\n(기능 구현 단계에서 연결)`)}
         />
       </View>
@@ -212,59 +244,35 @@ function StoryCard({ roomId, day, isPersonal, lastDay }: { roomId: string; day: 
   );
 }
 
-function PostCard({ p }: { p: Post }) {
-  const author = userById(p.authorId);
-  const heart = p.reactions.find((r) => r.emoji === '❤️');
-  const mine = heart?.userIds.includes(meId());
+/** STORY 카드 아래 저장 버튼. 마지막 날엔 하루치 저장을 루비로 강조 */
+function SaveBtn({ icon, label, strong, onPress }: { icon: IconName; label: string; strong?: boolean; onPress: () => void }) {
+  const color = strong ? theme.primaryText : theme.text;
   return (
-    <View style={{ paddingHorizontal: 16, paddingTop: 14, gap: 8 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Avatar user={author} size={28} />
-        <T bold>{p.authorId === meId() ? '나' : author.name}</T>
-        <T small faint>
-          {formatTime(p.createdAt)}
-        </T>
-      </View>
-      <Pressable onPress={() => router.push(`/post/${p.id}`)}>
-        <Photo uri={p.photo} />
-      </Pressable>
-      {!!p.message && <T>{p.message}</T>}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-        <Pressable onPress={() => toggleReaction(p.id, '❤️')} hitSlop={8} accessibilityRole="button" accessibilityLabel="좋아요" style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <T style={{ fontSize: 18, color: mine ? theme.primaryText : theme.sub }}>{mine ? '♥' : '♡'}</T>
-          {!!heart && (
-            <T small sub>
-              {heart.userIds.length}
-            </T>
-          )}
-        </Pressable>
-        {p.reactions.filter((r) => r.emoji !== '❤️').map((r) => (
-          <T key={r.emoji} small sub>
-            {r.emoji} {r.userIds.length}
-          </T>
-        ))}
-        <View style={{ flex: 1 }} />
-        <Pressable onPress={() => router.push(`/post/${p.id}`)} hitSlop={8}>
-          <T small sub>
-            {p.comments.length === 0 ? '댓글 달기' : `댓글 ${p.comments.length}`}
-          </T>
-        </Pressable>
-      </View>
-    </View>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [st.saveBtn, pressed && { opacity: 0.6 }]}>
+      <Ionicons name={icon} size={17} color={color} />
+      <T small bold numberOfLines={1} style={{ color }}>
+        {label}
+      </T>
+    </Pressable>
   );
 }
 
 const st = StyleSheet.create({
-  header: { height: 52, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16 },
-  members: { gap: 6, paddingBottom: 10 },
+  upBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, height: 32, paddingLeft: 9, paddingRight: 12, borderRadius: 16, backgroundColor: theme.primary },
+  inviteBubble: { width: 44, height: 44, marginTop: 4, borderRadius: 22, borderWidth: 1.5, borderStyle: 'dashed', borderColor: theme.line, alignItems: 'center', justifyContent: 'center' },
+  header: { height: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
+  members: { gap: 6, paddingTop: 4, paddingBottom: 10 },
   strip: { flexDirection: 'row', gap: 4, paddingHorizontal: 12, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line },
   cell: { flex: 1, alignItems: 'center', paddingVertical: 6, borderRadius: 10, gap: 1, minHeight: 66 },
   cellOn: { backgroundColor: theme.primary },
   dots: { flexDirection: 'row', gap: 2, height: 6, alignItems: 'center' },
   dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: theme.sub },
-  midway: { margin: 16, marginBottom: 0, padding: 12, borderRadius: 10, backgroundColor: theme.fill },
+  dayHeadWrap: { backgroundColor: theme.bg, paddingTop: 14, paddingBottom: 8, zIndex: 2 },
   dayHead: { paddingHorizontal: 16, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
-  emptyToday: { padding: 20, borderRadius: 14, borderWidth: 1, borderColor: theme.line, borderStyle: 'dashed', gap: 12 },
-  story: { marginHorizontal: 16, marginTop: 10, padding: 12, borderRadius: 14, backgroundColor: theme.fill, gap: 10 },
-  storyThumb: { width: 64, height: 64, borderRadius: 10, overflow: 'hidden', flexDirection: 'row', flexWrap: 'wrap', backgroundColor: theme.line },
+  emptyToday: { marginHorizontal: 16, marginTop: 16, padding: 10, paddingBottom: 6, borderRadius: 3, borderWidth: 1.5, borderColor: theme.line, borderStyle: 'dashed', gap: 4, transform: [{ rotate: '-0.6deg' }] },
+  emptyPhoto: { aspectRatio: 1.5, borderRadius: 2, backgroundColor: theme.fill, alignItems: 'center', justifyContent: 'center' },
+  story: { marginHorizontal: 16, marginTop: 10, padding: 12, paddingBottom: 0, borderRadius: 14, backgroundColor: theme.fill, gap: 10 },
+  storyActions: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.line, marginHorizontal: -12 },
+  storyDivider: { width: StyleSheet.hairlineWidth, height: 20, backgroundColor: theme.line },
+  saveBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 44 },
 });

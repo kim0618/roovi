@@ -1,106 +1,157 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { deleteRoom, getRoom, kickMember, leaveRoom, meId, renameRoom, transferOwner, useQuery } from '@/data/api';
-import { Avatar, Btn, confirmAsk, ErrorBox, Field, Loading, RoomCover, Row, Screen, SectionTitle, T } from '@/ui/kit';
+import { Avatar, confirmAsk, ErrorBox, Loading, Screen, theme } from '@/ui/kit';
 
-/** 룸 설정: 이름·대표 이미지, 멤버(방장 위임·강제 퇴장), 초대 링크, 나가기·삭제 */
+/**
+ * 룸 설정 (12/15)
+ * - 맨 위 룸 이름을 크게(방장은 눌러서 바로 고침, 바뀌면 [저장])
+ * - 멤버: 맨 위 "초대하기" 줄, 그 아래 얼굴·이름·방장 표시. 방장은 멤버 줄 오른쪽 ⋯ 를 누르면 [방장 넘기기] [내보내기]가 펼쳐짐
+ * - 맨 아래 나가기·삭제는 빨간 글자 줄로만(큰 버튼 없음). 7일 설명은 "7일 안내" 화면에 있으므로 여기선 뺌
+ */
 export default function RoomSettings() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useQuery(() => getRoom(id), [id]);
   const [name, setName] = useState<string>();
+  const [openMember, setOpenMember] = useState<string>();
 
   if (q.loading) return <Screen title="룸 설정">{<Loading />}</Screen>;
   if (q.error || !q.data) return <Screen title="룸 설정">{<ErrorBox message={q.error ?? ''} />}</Screen>;
   const { room, members } = q.data;
   const isOwner = room.ownerId === meId();
   const editing = name ?? room.name;
+  const dirty = name !== undefined && name.trim() !== '' && name.trim() !== room.name;
+  const canLeave = !isOwner;
+  // 혼자 남은 방장은 나갈 곳이 없으니 나가기 줄을 숨기고 삭제만 둔다
+  const soloOwner = isOwner && members.length <= 1;
 
   return (
     <Screen title="룸 설정">
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-        <RoomCover uri={room.cover} color={room.coverColor} size={64} />
-        <View style={{ flex: 1 }}>
-          {isOwner ? (
-            <Field value={editing} onChange={setName} maxLength={20} />
-          ) : (
-            <T bold style={{ fontSize: 18 }}>
-              {room.name}
-            </T>
-          )}
-        </View>
+      {/* 룸 이름 */}
+      <View style={st.nameBox}>
+        {isOwner ? (
+          <TextInput
+            value={editing}
+            onChangeText={setName}
+            maxLength={20}
+            accessibilityLabel="룸 이름"
+            style={[st.name, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+          />
+        ) : (
+          <Text style={st.name}>{room.name}</Text>
+        )}
+        {dirty ? (
+          <Pressable
+            onPress={async () => {
+              await renameRoom(id, name!.trim());
+              setName(undefined);
+            }}
+            accessibilityRole="button"
+            style={st.save}>
+            <Text style={st.saveText}>저장</Text>
+          </Pressable>
+        ) : (
+          isOwner && <Ionicons name="pencil" size={15} color={theme.faint} />
+        )}
       </View>
-      {isOwner && name !== undefined && name !== room.name && <Btn label="이름 저장" onPress={() => renameRoom(id, name.trim())} />}
 
-      <SectionTitle>멤버 {members.length}/10</SectionTitle>
-      <View>
+      {/* 멤버 */}
+      <View style={st.section}>
+        <Text style={st.sectionTitle}>멤버 {members.length}/10</Text>
+        <Pressable onPress={() => router.push(`/room/${id}/invite`)} accessibilityRole="button" style={({ pressed }) => [st.row, pressed && { opacity: 0.6 }]}>
+          <View style={st.addCircle}>
+            <Ionicons name="person-add-outline" size={16} color={theme.primaryText} />
+          </View>
+          <Text style={[st.rowText, { color: theme.primaryText, fontWeight: '600' }]}>초대하기</Text>
+        </Pressable>
         {members.map((m) => {
           const me = m.user.id === meId();
+          const open = openMember === m.user.id;
           return (
-            <Row
-              key={m.user.id}
-              left={<Avatar user={m.user} size={32} />}
-              label={`${me ? '나' : m.user.name}${m.isOwner ? ' · 방장' : ''}`}
-              right={
-                isOwner && !me ? (
-                  <View style={{ flexDirection: 'row' }}>
-                    <Btn
-                      label="방장 넘기기"
-                      kind="text"
-                      onPress={() => confirmAsk(`${m.user.name}님에게 방장을 넘길까요?`, () => transferOwner(id, m.user.id), '넘기기')}
-                    />
-                    <Btn
-                      label="내보내기"
-                      kind="text"
-                      onPress={() =>
-                        confirmAsk(`${m.user.name}님을 내보낼까요?\n지금부터 이 룸의 사진을 볼 수 없어요.`, () => kickMember(id, m.user.id), '내보내기')
-                      }
-                    />
-                  </View>
-                ) : undefined
-              }
-            />
+            <View key={m.user.id}>
+              <View style={st.row}>
+                <Avatar user={m.user} size={34} />
+                <Text style={st.rowText}>{me ? `${m.user.name} (나)` : m.user.name}</Text>
+                {m.isOwner && <Text style={st.owner}>방장</Text>}
+                <View style={{ flex: 1 }} />
+                {isOwner && !me && (
+                  <Pressable onPress={() => setOpenMember(open ? undefined : m.user.id)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`${m.user.name} 관리`}>
+                    <Ionicons name="ellipsis-horizontal" size={18} color={theme.sub} />
+                  </Pressable>
+                )}
+              </View>
+              {open && (
+                <View style={st.memberActions}>
+                  <Pressable onPress={() => confirmAsk(`${m.user.name}님에게 방장을 넘길까요?`, () => transferOwner(id, m.user.id), '넘기기')} style={st.pill}>
+                    <Text style={st.pillText}>방장 넘기기</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => confirmAsk(`${m.user.name}님을 내보낼까요?\n지금부터 이 룸의 사진을 볼 수 없어요.`, () => kickMember(id, m.user.id), '내보내기')}
+                    style={st.pill}>
+                    <Text style={[st.pillText, { color: theme.danger }]}>내보내기</Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
           );
         })}
       </View>
-      <Row label="초대 링크 관리" onPress={() => router.push(`/room/${id}/invite`)} />
 
-      <SectionTitle>보관</SectionTitle>
-      <T small sub>
-        이 룸의 사진은 오늘 포함 최근 7일만 보여요. 기록일로부터 7일째 되는 날 새벽 4시가 지나면 사라져요.
-      </T>
-
-      <SectionTitle>나가기</SectionTitle>
-      {!(isOwner && members.length > 1) && (
-        <Btn
-          label="룸 나가기"
-          kind="danger"
-          onPress={() =>
-            confirmAsk('룸을 나가면 이 룸의 사진을 더 이상 볼 수 없어요. 다시 들어오면 그 뒤에 올라온 사진부터 보여요.', async () => {
-              await leaveRoom(id);
-              router.replace('/rooms');
-            }, '나가기')
-          }
-        />
-      )}
-      {isOwner && members.length > 1 && (
-        <T small sub>
-          방장은 다른 멤버에게 방장을 넘긴 뒤 나갈 수 있어요.
-        </T>
-      )}
-      {isOwner && (
-        <Btn
-          label="룸 삭제"
-          kind="danger"
-          onPress={() =>
-            confirmAsk('룸과 모든 사진이 모든 멤버에게서 사라져요. 되돌릴 수 없어요.', async () => {
-              await deleteRoom(id);
-              router.replace('/rooms');
-            }, '삭제')
-          }
-        />
-      )}
+      {/* 나가기·삭제 */}
+      <View style={[st.section, { marginTop: 12 }]}>
+        {canLeave ? (
+          <Pressable
+            onPress={() =>
+              confirmAsk('룸을 나가면 이 룸의 사진을 더 이상 볼 수 없어요. 다시 들어오면 그 뒤에 올라온 사진부터 보여요.', async () => {
+                await leaveRoom(id);
+                router.replace('/rooms');
+              }, '나가기')
+            }
+            accessibilityRole="button"
+            style={st.row}>
+            <Text style={[st.rowText, { color: theme.danger }]}>룸 나가기</Text>
+          </Pressable>
+        ) : soloOwner ? null : (
+          <View style={st.row}>
+            <Text style={[st.rowText, { color: theme.faint }]}>룸 나가기</Text>
+            <View style={{ flex: 1 }} />
+            <Text style={st.hint}>방장을 넘긴 뒤 나갈 수 있어요</Text>
+          </View>
+        )}
+        {isOwner && (
+          <Pressable
+            onPress={() =>
+              confirmAsk('룸과 모든 사진이 모든 멤버에게서 사라져요. 되돌릴 수 없어요.', async () => {
+                await deleteRoom(id);
+                router.replace('/rooms');
+              }, '삭제')
+            }
+            accessibilityRole="button"
+            style={st.row}>
+            <Text style={[st.rowText, { color: theme.danger }]}>룸 삭제</Text>
+          </Pressable>
+        )}
+      </View>
     </Screen>
   );
 }
+
+const st = StyleSheet.create({
+  nameBox: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line },
+  name: { flex: 1, color: theme.text, fontSize: 24, fontWeight: '800', letterSpacing: -0.5, paddingVertical: 6 },
+  save: { height: 32, paddingHorizontal: 14, borderRadius: 16, backgroundColor: theme.primary, justifyContent: 'center' },
+  saveText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  section: { gap: 2 },
+  sectionTitle: { color: theme.sub, fontSize: 13, fontWeight: '700', marginBottom: 4, marginTop: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 50 },
+  rowText: { color: theme.text, fontSize: 15 },
+  addCircle: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderStyle: 'dashed', borderColor: theme.primaryText, alignItems: 'center', justifyContent: 'center' },
+  owner: { color: theme.primaryText, fontSize: 12, fontWeight: '700' },
+  memberActions: { flexDirection: 'row', gap: 8, paddingLeft: 46, paddingBottom: 10 },
+  pill: { height: 32, paddingHorizontal: 14, borderRadius: 16, backgroundColor: theme.fill, justifyContent: 'center' },
+  pillText: { color: theme.text, fontSize: 13, fontWeight: '600' },
+  hint: { color: theme.faint, fontSize: 12 },
+});

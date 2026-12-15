@@ -1,47 +1,121 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { View } from 'react-native';
+import type { ComponentProps } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { getMe, signOut, useQuery } from '@/data/api';
-import { Avatar, Loading, Row, Screen, SectionTitle, T } from '@/ui/kit';
+import { getMe, getMyWeek, signOut, useQuery } from '@/data/api';
+import { Avatar, Loading, Screen, theme } from '@/ui/kit';
 
-/** 내 정보 */
+type Icon = ComponentProps<typeof Ionicons>['name'];
+
+/**
+ * 나 (12/15)
+ * - 위: 얼굴·이름, 그 아래 "나의 일주일" 7칸(오래된 날 → 오늘). 그날 올린 사진이 있으면 그 사진, 없으면 빈 칸. 누르면 그 사진
+ * - 설정은 둥근 묶음 두 개(계정 / 안내), 줄마다 선 아이콘. 로그아웃·계정 삭제는 맨 아래 글자 줄
+ */
 export default function Me() {
   const q = useQuery(getMe);
+  const week = useQuery(getMyWeek);
   if (!q.data) return <Screen back={false} title="나">{<Loading />}</Screen>;
   const me = q.data;
   return (
     <Screen back={false} title="나">
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-        <Avatar user={me} size={64} />
-        <View style={{ gap: 2 }}>
-          <T bold style={{ fontSize: 18 }}>
-            {me.name}
-          </T>
-          <T small sub>
-            참여 중인 룸 {me.roomCount}/10 · 만든 룸 {me.ownedCount}/5
-          </T>
+      <Pressable onPress={() => router.push('/settings/profile')} accessibilityRole="button" accessibilityLabel="프로필 수정" style={st.profile}>
+        <Avatar user={me} size={60} />
+        <View style={{ flex: 1, gap: 3 }}>
+          <Text style={st.name}>{me.name}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={theme.faint} />
+      </Pressable>
+
+      {/* 나의 일주일 */}
+      <View style={{ gap: 10 }}>
+        <Text style={st.section}>나의 일주일</Text>
+        <View style={st.week}>
+          {week.data?.map((d, i) => {
+            const today = i === week.data!.length - 1;
+            const day = Number(d.date.slice(8));
+            return (
+              <Pressable key={d.date} disabled={!d.post} onPress={() => d.post && router.push(`/post/${d.post.id}`)} accessibilityLabel={`${day}일 ${d.count ? `사진 ${d.count}장` : '사진 없음'}`} style={{ flex: 1, gap: 5, alignItems: 'center' }}>
+                <View style={[st.cell, today && { borderColor: theme.primaryText, borderWidth: 1.5 }]}>
+                  {d.post && <Image source={{ uri: d.post.photo }} style={StyleSheet.absoluteFill} contentFit="cover" />}
+                  {d.count > 1 && (
+                    <View style={st.more}>
+                      <Text style={st.moreText}>{d.count}</Text>
+                    </View>
+                  )}
+                </View>
+                <Text style={[st.day, today && { color: theme.primaryText, fontWeight: '700' }]}>{day}</Text>
+              </Pressable>
+            );
+          })}
         </View>
       </View>
 
-      <SectionTitle>계정</SectionTitle>
-      <View>
-        <Row label="프로필 수정" onPress={() => router.push('/settings/profile')} />
-        <Row label="차단한 사람" onPress={() => router.push('/settings/blocked')} />
-        <Row label="알림 설정" onPress={() => router.push('/settings/notifications')} />
-      </View>
+      <Group
+        items={[
+          { icon: 'person-outline', label: '프로필 수정', to: '/settings/profile' },
+          { icon: 'notifications-outline', label: '알림 설정', to: '/settings/notifications' },
+          { icon: 'remove-circle-outline', label: '차단한 사람', to: '/settings/blocked' },
+        ]}
+      />
+      <Group
+        items={[
+          { icon: 'hourglass-outline', label: '사진은 언제 사라지나요?', to: '/settings/about-7days' },
+          { icon: 'document-text-outline', label: '이용약관·개인정보처리방침', to: '/settings/legal' },
+        ]}
+      />
 
-      <SectionTitle>안내</SectionTitle>
-      <View>
-        <Row label="사진은 언제 사라지나요?" onPress={() => router.push('/settings/about-7days')} />
-        <Row label="이용약관·개인정보처리방침" onPress={() => router.push('/settings/legal')} />
-      </View>
-
-      <SectionTitle>기타</SectionTitle>
-      <View>
-        <Row label="로그아웃" onPress={() => { signOut(); router.replace('/'); }} />
-        <Row label="계정 삭제" danger onPress={() => router.push('/settings/delete-account')} />
-        <Row label="관리자 화면 (운영자만)" onPress={() => router.push('/admin')} />
+      <View style={{ gap: 2, marginTop: 4 }}>
+        <Pressable
+          onPress={() => {
+            signOut();
+            router.replace('/');
+          }}
+          accessibilityRole="button"
+          style={st.plain}>
+          <Text style={st.plainText}>로그아웃</Text>
+        </Pressable>
+        <Pressable onPress={() => router.push('/settings/delete-account')} accessibilityRole="button" style={st.plain}>
+          <Text style={[st.plainText, { color: theme.danger }]}>계정 삭제</Text>
+        </Pressable>
+        <Pressable onPress={() => router.push('/admin')} accessibilityRole="button" style={st.plain}>
+          <Text style={[st.plainText, { color: theme.faint, fontSize: 13 }]}>관리자 화면 (운영자만)</Text>
+        </Pressable>
       </View>
     </Screen>
   );
 }
+
+function Group({ items }: { items: { icon: Icon; label: string; to: string }[] }) {
+  return (
+    <View style={st.group}>
+      {items.map((it, i) => (
+        <Pressable key={it.to} onPress={() => router.push(it.to as never)} accessibilityRole="button" style={({ pressed }) => [st.item, i > 0 && st.itemLine, pressed && { opacity: 0.6 }]}>
+          <Ionicons name={it.icon} size={19} color={theme.text} />
+          <Text style={st.itemText}>{it.label}</Text>
+          <Ionicons name="chevron-forward" size={16} color={theme.faint} />
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  profile: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  name: { color: theme.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
+  meta: { color: theme.sub, fontSize: 13 },
+  section: { color: theme.sub, fontSize: 13, fontWeight: '700' },
+  week: { flexDirection: 'row', gap: 5 },
+  cell: { width: '100%', aspectRatio: 0.8, borderRadius: 7, backgroundColor: theme.fill, overflow: 'hidden' },
+  more: { position: 'absolute', right: 3, bottom: 3, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
+  moreText: { color: '#fff', fontSize: 10, fontWeight: '700' },
+  day: { color: theme.faint, fontSize: 11 },
+  group: { borderRadius: 14, backgroundColor: theme.fill, overflow: 'hidden' },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 50, paddingHorizontal: 14 },
+  itemLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.line },
+  itemText: { flex: 1, color: theme.text, fontSize: 15 },
+  plain: { height: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  plainText: { color: theme.text, fontSize: 15 },
+});
