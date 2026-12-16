@@ -1,9 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Btn, Screen, theme } from '@/ui/kit';
+import { pushOnce } from '@/lib/nav';
 
 type Key = 'age' | 'terms' | 'privacy' | 'notice7';
 const ITEMS: { key: Key; label: string; desc?: string; link?: boolean }[] = [
@@ -25,7 +26,7 @@ export default function Terms() {
   const setAll = (v: boolean) => setOn({ age: v, terms: v, privacy: v, notice7: v });
 
   return (
-    <Screen title="시작하기 전에" footer={<Btn label="동의하고 계속" disabled={!all} onPress={() => router.push({ pathname: '/onboarding/profile', params: next ? { next } : {} })} />}>
+    <Screen title="시작하기 전에" footer={<Btn label="동의하고 계속" disabled={!all} onPress={() => pushOnce({ pathname: '/onboarding/profile', params: next ? { next } : {} })} />}>
       <Pressable onPress={() => setAll(!all)} accessibilityRole="checkbox" accessibilityState={{ checked: all }} accessibilityLabel="모두 동의" style={[st.allRow, all && { borderColor: theme.primaryText }]}>
         <Check on={all} big />
         <Text style={st.allText}>모두 동의</Text>
@@ -44,7 +45,7 @@ export default function Terms() {
               </View>
             </Pressable>
             {it.link && (
-              <Pressable onPress={() => router.push('/settings/legal')} hitSlop={10} accessibilityRole="link" accessibilityLabel={`${it.label} 전문 보기`}>
+              <Pressable onPress={() => pushOnce('/settings/legal')} hitSlop={10} accessibilityRole="link" accessibilityLabel={`${it.label} 전문 보기`}>
                 <Ionicons name="chevron-forward" size={18} color={theme.faint} />
               </Pressable>
             )}

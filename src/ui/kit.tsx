@@ -3,15 +3,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { isValidElement, type ComponentProps, type ReactNode } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { isValidElement, useEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
+import { ActivityIndicator, Animated, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { showConfirm, showToast } from '@/lib/overlay';
 import { NETWORK_ERROR, refetch } from '@/data/api';
 import type { User } from '@/data/types';
 
 import { buildTheme } from './palette';
+import { usePullRefresh, useTabTop } from './pull';
 
 export const theme = buildTheme();
 
@@ -156,6 +157,8 @@ export function Screen({
   children,
   scroll = true,
   footer,
+  tab,
+  refresh,
 }: {
   /** 제목 자리에 로고를 보여 준다 (홈) */
   brand?: boolean;
@@ -167,9 +170,29 @@ export function Screen({
   children: ReactNode;
   scroll?: boolean;
   footer?: ReactNode;
+  /** 하단 탭 화면 이름: 그 탭을 다시 누르면 맨 위로 */
+  tab?: string;
+  /** 당겨서 새로 고침 */
+  refresh?: boolean;
 }) {
+  const ref = useRef<ComponentRef<typeof ScrollView>>(null);
+  useTabTop(tab, ref);
+  const pull = usePullRefresh(!!refresh && scroll);
+  // 아래 입력줄·단추는 아이폰 홈 막대·안드로이드 아래 가로줄 위에 둔다. 자판이 떠 있으면 자판 바로 위라 그 여백은 뺀다
+  const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardShown();
+  const footerBottom = keyboard ? 16 : Math.max(16, insets.bottom + 8);
+  // 아이폰 카드 모양 창(올리기 화면)처럼 화면 맨 위에서 시작하지 않으면, 자판 피하기가 그만큼 덜 올린다: 내려온 만큼 보정
+  const rootRef = useRef<ComponentRef<typeof View>>(null);
+  const [winY, setWinY] = useState(0);
   return (
-    <SafeAreaView style={s.screen} edges={['top']}>
+    <SafeAreaView
+      ref={rootRef}
+      style={s.screen}
+      edges={['top']}
+      onLayout={() => {
+        if (Platform.OS !== 'web') rootRef.current?.measureInWindow((_x, y) => setWinY(Math.max(0, Math.round(y))));
+      }}>
       {(brand || title !== undefined || back) && (
         <View style={[s.header, brand && { height: 68 }]}>
           <View style={s.headerSide}>
@@ -191,10 +214,42 @@ export function Screen({
           <View style={[s.headerSide, { alignItems: 'flex-end' }]}>{right}</View>
         </View>
       )}
-      {scroll ? <ScrollView contentContainerStyle={s.body}>{children}</ScrollView> : <View style={{ flex: 1 }}>{children}</View>}
-      {footer && <View style={s.footer}>{footer}</View>}
+      {/* 앱(안드로이드)은 화면 끝까지 그리는 방식이라 자판이 올라와도 화면이 줄지 않는다: 본문과 아래 입력줄을 자판 위로 올린다 */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'web' ? undefined : 'padding'} enabled={Platform.OS !== 'web'} keyboardVerticalOffset={winY}>
+      {scroll ? (
+        <View style={{ flex: 1 }} {...pull.wrapProps}>
+          {pull.indicator}
+          <Animated.View style={[{ flex: 1 }, pull.shift]}>
+            <ScrollView ref={ref} contentContainerStyle={s.body} {...pull.scrollProps}>
+              {children}
+            </ScrollView>
+          </Animated.View>
+        </View>
+      ) : (
+        <View style={{ flex: 1 }}>{children}</View>
+      )}
+      {footer && <View style={[s.footer, { paddingBottom: footerBottom }]}>{footer}</View>}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
+}
+
+/** 앱에서 자판이 떠 있는가(웹은 늘 false) */
+function useKeyboardShown() {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    // 아이폰은 자판이 뜨기 직전(will) 알림이 있어 움직임이 맞고, 안드로이드는 did만 있다
+    const showEv = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEv = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const a = Keyboard.addListener(showEv, () => setShown(true));
+    const b = Keyboard.addListener(hideEv, () => setShown(false));
+    return () => {
+      a.remove();
+      b.remove();
+    };
+  }, []);
+  return shown;
 }
 
 // ---------- 글자 ----------
@@ -409,6 +464,88 @@ export function RoomCover({ uri, color, size = 52 }: { uri?: string; color: stri
 }
 
 // ---------- 상태 ----------
+
+/**
+ * 불러오는 중 회색 틀 (12/16): 피드가 있는 화면은 돌아가는 표시 대신 그 화면 모양을 흐리게 미리 깔아 둔다(큰 SNS 방식).
+ * 실제 서버를 붙이면 로딩이 길어지므로, 빈 화면에서 내용이 "툭" 튀어나오지 않게. 천천히 숨 쉬듯 밝아졌다 어두워진다
+ */
+/** 회색 틀 한 조각 */
+function B({ style }: { style: ViewStyle }) {
+  return <View style={[{ backgroundColor: theme.fill }, style]} />;
+}
+
+export function Skeleton({ kind }: { kind: 'rooms' | 'feed' | 'stories' | 'list' | 'post' }) {
+  const [a] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(a, { toValue: 1, duration: 800, useNativeDriver: Platform.OS !== 'web' }),
+        Animated.timing(a, { toValue: 0, duration: 800, useNativeDriver: Platform.OS !== 'web' }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [a]);
+  return (
+    <Animated.View accessibilityLabel="불러오는 중" style={{ opacity: a.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }) }}>
+      {kind === 'rooms' && (
+        <View style={{ gap: 14, paddingTop: 4 }}>
+          <B style={{ width: '100%', aspectRatio: 1.45, borderRadius: 18 }} />
+          <B style={{ width: '100%', aspectRatio: 1.45, borderRadius: 18 }} />
+        </View>
+      )}
+      {kind === 'feed' && (
+        <View style={{ paddingHorizontal: 16, gap: 18, paddingTop: 16 }}>
+          <View style={{ flexDirection: 'row', gap: 14 }}>
+            {[0, 1, 2, 3].map((i) => (
+              <B key={i} style={{ width: 46, height: 46, borderRadius: 23 }} />
+            ))}
+          </View>
+          <B style={{ width: '100%', height: 58, borderRadius: 12 }} />
+          <B style={{ width: 52, height: 16, borderRadius: 6 }} />
+          <B style={{ width: '100%', aspectRatio: 0.78, borderRadius: 3 }} />
+        </View>
+      )}
+      {kind === 'stories' && (
+        <View style={{ gap: 12, paddingTop: 18 }}>
+          <B style={{ width: 90, height: 16, borderRadius: 6 }} />
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            {/* 앱(네이티브)에서 % 너비 + aspectRatio가 높이로 안 바뀌는 경우가 있어 바깥 칸에 너비, 안쪽에 비율 */}
+            <View style={{ width: '48.4%' }}>
+              <B style={{ width: '100%', aspectRatio: 4 / 5, borderRadius: 18 }} />
+            </View>
+            <View style={{ width: '48.4%' }}>
+              <B style={{ width: '100%', aspectRatio: 4 / 5, borderRadius: 18 }} />
+            </View>
+          </View>
+        </View>
+      )}
+      {kind === 'list' && (
+        <View style={{ paddingTop: 6 }}>
+          {[0, 1, 2, 3, 4].map((i) => (
+            <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16 }}>
+              <B style={{ width: 40, height: 40, borderRadius: 20 }} />
+              <View style={{ flex: 1, gap: 7 }}>
+                <B style={{ width: '78%', height: 13, borderRadius: 6 }} />
+                <B style={{ width: '34%', height: 11, borderRadius: 6 }} />
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+      {kind === 'post' && (
+        <View style={{ gap: 14, paddingTop: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <B style={{ width: 28, height: 28, borderRadius: 14 }} />
+            <B style={{ width: 90, height: 13, borderRadius: 6 }} />
+          </View>
+          <B style={{ width: '100%', aspectRatio: 4 / 5, borderRadius: 14 }} />
+          <B style={{ width: '60%', height: 15, borderRadius: 6 }} />
+        </View>
+      )}
+    </Animated.View>
+  );
+}
 
 export function Loading() {
   return (

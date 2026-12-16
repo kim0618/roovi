@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUnreadCount, useUploadLock } from '@/data/api';
 import { theme } from '@/ui/kit';
 import { openUploadSheet } from '@/lib/startUpload';
+import { emitTabTop } from '@/ui/pull';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -20,10 +21,10 @@ export default function TabsLayout() {
       <TabSlot style={{ flex: 1 }} />
       <TabList style={[st.bar, { paddingBottom: Math.max(insets.bottom, 6) }]}>
         <TabTrigger name="rooms" href="/rooms" asChild>
-          <TabButton label="ROOMS" a11y="룸" icon="albums" />
+          <TabButton tab="rooms" label="ROOMS" a11y="룸" icon="albums" />
         </TabTrigger>
         <TabTrigger name="stories" href="/stories" asChild>
-          <TabButton label="STORY" a11y="STORY" icon="layers" />
+          <TabButton tab="stories" label="STORY" a11y="STORY" icon="layers" />
         </TabTrigger>
         <Pressable style={st.item} onPress={() => openUploadSheet()} accessibilityLabel="사진 올리기">
           <View style={[st.plus, locked && { opacity: 0.4 }]}>
@@ -31,10 +32,10 @@ export default function TabsLayout() {
           </View>
         </Pressable>
         <TabTrigger name="notifications" href="/notifications" asChild>
-          <TabButton label="ALERTS" a11y="알림" icon="notifications" badge={unread} />
+          <TabButton tab="notifications" label="ALERTS" a11y="알림" icon="notifications" badge={unread} />
         </TabTrigger>
         <TabTrigger name="me" href="/me" asChild>
-          <TabButton label="ME" a11y="나" icon="person-circle" />
+          <TabButton tab="me" label="ME" a11y="나" icon="person-circle" />
         </TabTrigger>
       </TabList>
     </Tabs>
@@ -42,13 +43,15 @@ export default function TabsLayout() {
 }
 
 // 탭 글자는 영어 대문자로 통일(12/14 사용자 결정, STORY와 맞춤). 화면 낭독용 이름은 한국어 그대로
-type Props = TabTriggerSlotProps & { label: string; a11y: string; icon: IconName; badge?: number };
+type Props = TabTriggerSlotProps & { tab: string; label: string; a11y: string; icon: IconName; badge?: number };
 
 /** 선택된 탭은 채운 아이콘 + 흰 글자, 나머지는 테두리 아이콘 + 흐린 글자 */
-function TabButton({ label, a11y, icon, badge, isFocused, ...rest }: Props) {
+function TabButton({ tab, label, a11y, icon, badge, isFocused, ...rest }: Props) {
   const color = isFocused ? theme.text : theme.faint;
+  const p = rest as PressableProps;
   return (
-    <Pressable {...(rest as PressableProps)} style={st.item} accessibilityLabel={a11y}>
+    // 이미 보고 있는 탭을 다시 누르면 맨 위로
+    <Pressable {...p} onPress={(e) => (isFocused ? emitTabTop(tab) : p.onPress?.(e))} style={st.item} accessibilityLabel={a11y}>
       <View>
         <Ionicons name={(isFocused ? icon : `${icon}-outline`) as IconName} size={24} color={color} />
         {!!badge && (

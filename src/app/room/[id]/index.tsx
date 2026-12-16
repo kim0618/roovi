@@ -1,16 +1,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getRoom, markRoomSeen, markStorySaved, meId, now, storyPickOf, useQuery, useUploadLock, type RoomDay, type RoomDetail } from '@/data/api';
 import type { Post } from '@/data/types';
 import { DAY, dayNumber, dayStartOf, dayTitle, formatExpiry, isLastDay, weekdayOf } from '@/lib/day';
-import { Avatar, BackBtn, Collage, ErrorBox, HAND_FONT, Loading, notify, T, theme } from '@/ui/kit';
+import { Avatar, BackBtn, Collage, ErrorBox, HAND_FONT, notify, Skeleton, T, theme } from '@/ui/kit';
 import { PostCard } from '@/ui/PostCard';
 import { openUploadSheet } from '@/lib/startUpload';
 import { Sand } from '@/ui/motion';
+import { usePullRefresh } from '@/ui/pull';
+import { pushOnce } from '@/lib/nav';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -21,6 +23,7 @@ export default function RoomScreen() {
   // 올리기가 막혔으면(10장 다 씀·차단) 버튼을 흐리게. 누르면 이유가 토스트로 뜬다
   const locked = !!useUploadLock();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const pull = usePullRefresh(true);
   const offsets = useRef<Record<string, number>>({});
   const [selected, setSelected] = useState<string | undefined>(date);
 
@@ -59,12 +62,12 @@ export default function RoomScreen() {
             </T>
           </Pressable>
         )}
-        <Pressable onPress={() => router.push(`/room/${id}/settings`)} hitSlop={10} accessibilityRole="button" accessibilityLabel="룸 설정">
+        <Pressable onPress={() => pushOnce(`/room/${id}/settings`)} hitSlop={10} accessibilityRole="button" accessibilityLabel="룸 설정">
           <Ionicons name="ellipsis-horizontal" size={22} color={theme.text} />
         </Pressable>
       </View>
 
-      {q.loading && <Loading />}
+      {q.loading && <Skeleton kind="feed" />}
       {q.error && (
         <View style={{ padding: 16 }}>
           <ErrorBox message={q.error} />
@@ -73,7 +76,10 @@ export default function RoomScreen() {
       {q.data && (
         <>
           {/* 멤버 줄·7일 띠도 사진과 같이 스크롤된다(위에 남는 건 얇은 제목 줄뿐) */}
-          <ScrollView ref={scrollRef} stickyHeaderIndices={shown.map((_, k) => 2 + k * 2)} contentContainerStyle={{ paddingBottom: 60 }}>
+          <View style={{ flex: 1 }} {...pull.wrapProps}>
+          {pull.indicator}
+          <Animated.View style={[{ flex: 1 }, pull.shift]}>
+          <ScrollView ref={scrollRef} stickyHeaderIndices={shown.map((_, k) => 2 + k * 2)} contentContainerStyle={{ paddingBottom: 60 }} {...pull.scrollProps}>
             <MemberStrip d={q.data} roomId={id} />
             <DayStrip days={q.data.days} visibleFrom={q.data.visibleFrom} selected={selected} onSelect={jump} />
             {/* 들어오기 전 날은 볼 사진이 없으니 아예 빼고, 7일 띠에서도 흐리게 둔다.
@@ -85,6 +91,8 @@ export default function RoomScreen() {
               <DaySection key={day.date} roomId={id} roomName={q.data!.room.name} day={day} isPersonal={q.data!.members.length === 1} />,
             ])}
           </ScrollView>
+          </Animated.View>
+          </View>
         </>
       )}
     </SafeAreaView>
@@ -105,7 +113,7 @@ function MemberStrip({ d, roomId }: { d: RoomDetail; roomId: string }) {
           </View>
         ))}
         {/* 멤버 줄 끝 = 초대 (점선 동그라미) */}
-        <Pressable onPress={() => router.push(`/room/${roomId}/invite`)} accessibilityRole="button" accessibilityLabel="초대" style={{ alignItems: 'center', gap: 4, width: 52 }}>
+        <Pressable onPress={() => pushOnce(`/room/${roomId}/invite`)} accessibilityRole="button" accessibilityLabel="초대" style={{ alignItems: 'center', gap: 4, width: 52 }}>
           <View style={st.inviteBubble}>
             <Ionicons name="person-add-outline" size={18} color={theme.sub} />
           </View>
@@ -216,7 +224,7 @@ function StoryCard({ roomId, roomName, day, isPersonal, lastDay }: { roomId: str
   const picks = [...byAuthor.values()].map((ps) => storyPickOf(roomId, day.date, ps)).slice(0, 4);
   return (
     <View style={st.story}>
-      <Pressable onPress={() => router.push(`/room/${roomId}/story/${day.date}`)} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+      <Pressable onPress={() => pushOnce(`/room/${roomId}/story/${day.date}`)} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
         <Collage photos={picks.map((p) => p.photo)} radius={10} style={{ width: 56, height: 70 }} />
         <View style={{ flex: 1 }}>
           <T bold>{isPersonal ? '이날의 STORY' : `이날의 STORY · ${byAuthor.size}명`}</T>

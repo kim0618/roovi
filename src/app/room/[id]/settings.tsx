@@ -5,6 +5,7 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 
 import { deleteRoom, getRoom, kickMember, leaveRoom, meId, renameRoom, transferOwner, useQuery } from '@/data/api';
 import { Avatar, confirmAsk, ErrorBox, Loading, Screen, theme } from '@/ui/kit';
+import { pushOnce } from '@/lib/nav';
 
 /**
  * 룸 설정 (12/15)
@@ -61,7 +62,7 @@ export default function RoomSettings() {
       {/* 멤버 */}
       <View style={st.section}>
         <Text style={st.sectionTitle}>멤버 {members.length}/10</Text>
-        <Pressable onPress={() => router.push(`/room/${id}/invite`)} accessibilityRole="button" style={({ pressed }) => [st.row, pressed && { opacity: 0.6 }]}>
+        <Pressable onPress={() => pushOnce(`/room/${id}/invite`)} accessibilityRole="button" style={({ pressed }) => [st.row, pressed && { opacity: 0.6 }]}>
           <View style={st.addCircle}>
             <Ionicons name="person-add-outline" size={16} color={theme.primaryText} />
           </View>

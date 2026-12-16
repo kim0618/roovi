@@ -1,13 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { getRooms, now, useQuery, useUploadLock, type RoomSummary } from '@/data/api';
 import { formatAgo } from '@/lib/day';
-import { Avatar, Btn, Empty, ErrorBox, Loading, PillBtn, Screen, T, theme } from '@/ui/kit';
+import { Avatar, Btn, Empty, ErrorBox, PillBtn, Screen, Skeleton, T, theme } from '@/ui/kit';
 import { openUploadSheet } from '@/lib/startUpload';
+import { pushOnce } from '@/lib/nav';
 
 /**
  * 홈 = 룸 목록 (12/14, 실제 앱 조사 뒤 다시 정함)
@@ -20,13 +20,13 @@ import { openUploadSheet } from '@/lib/startUpload';
 export default function Rooms() {
   const q = useQuery(getRooms);
   return (
-    <Screen back={false} brand right={<PillBtn icon="add" label="룸" a11y="룸 만들기" onPress={() => router.push('/room/new')} />}>
-      {q.loading && <Loading />}
+    <Screen tab="rooms" refresh back={false} brand right={<PillBtn icon="add" label="룸" a11y="룸 만들기" onPress={() => pushOnce('/room/new')} />}>
+      {q.loading && <Skeleton kind="rooms" />}
       {q.error && <ErrorBox message={q.error} />}
       {q.data && q.data.length === 0 && (
         <Empty
           title="아직 룸이 없어요"
-          action={<Btn label="룸 만들기" onPress={() => router.push('/room/new')} />}
+          action={<Btn label="룸 만들기" onPress={() => pushOnce('/room/new')} />}
         />
       )}
       {!!q.data?.length && (
@@ -46,7 +46,7 @@ function RoomCard({ r }: { r: RoomSummary }) {
   const isNew = now() - r.room.createdAt < 24 * 3600 * 1000;
   const members = r.isPersonal ? '개인' : `${r.memberCount}명`;
   const last = r.lastPost && (r.isPersonal ? r.lastPost.message || '사진' : `${r.lastPost.author.name}: ${r.lastPost.message || '사진'}`);
-  const open = () => router.push(`/room/${r.room.id}`);
+  const open = () => pushOnce(`/room/${r.room.id}`);
 
   if (!cover) {
     return (

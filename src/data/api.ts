@@ -71,7 +71,9 @@ export function useQuery<T>(fn: () => Promise<T>, deps: unknown[] = []): Query<T
 }
 
 // 실제 서버처럼 매번 새 복사본을 돌려준다 (가짜 데이터를 화면과 공유하면 바뀐 걸 못 알아챈다)
-const wait = <T,>(v: T) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), 60));
+// 시험용(개발 모드만): window.__rooviDelay(ms)로 읽기를 일부러 늦춰 불러오는 중 화면을 본다
+const delay = () => (__DEV__ && typeof window !== 'undefined' ? ((window as unknown as { __rooviDelay?: number }).__rooviDelay ?? 60) : 60);
+const wait = <T,>(v: T) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), delay()));
 
 // ---------- 공통 ----------
 

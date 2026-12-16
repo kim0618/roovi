@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getInvite, getMe, joinByInvite, useQuery, useScenario } from '@/data/api';
 import { Avatar, Btn, ErrorBox, Loading, notify, theme, Wordmark } from '@/ui/kit';
+import { pushOnce } from '@/lib/nav';
 
 const HAND = 'NanumPenScript';
 
@@ -59,8 +60,8 @@ export default function InviteLanding() {
                 <Text style={st.fromText}>{ok.inviter.name}님이 초대했어요</Text>
               </View>
             )}
-            <Animated.View style={[st.polaroid, !ok && { opacity: 0.45, transform: [{ rotate: '2deg' }] }, ok && { transform: [{ rotate: '-2deg' }, { scale: bump.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) }] }]}>
-              <View style={[st.shot, { backgroundColor: ok ? ok.room.coverColor : '#2A292E' }]}>
+            <Animated.View style={[st.polaroid, !ok && { opacity: theme.dark ? 0.45 : 1, transform: [{ rotate: '2deg' }] }, ok && { transform: [{ rotate: '-2deg' }, { scale: bump.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) }] }]}>
+              <View style={[st.shot, { backgroundColor: ok ? ok.room.coverColor : theme.dark ? '#2A292E' : theme.line }]}>
                 {ok ? <Text style={st.initial}>{ok.room.name.slice(0, 1)}</Text> : null}
               </View>
               <Text numberOfLines={1} style={[st.hand, { fontFamily: hand }]}>
@@ -93,7 +94,7 @@ export default function InviteLanding() {
             label={!sc.signedIn ? '로그인하고 들어가기' : ok.alreadyMember ? '룸으로 가기' : '들어가기'}
             onPress={async () => {
               if (!sc.signedIn) {
-                router.push({ pathname: '/login', params: { invite: token } });
+                pushOnce({ pathname: '/login', params: { invite: token } });
                 return;
               }
               try {

@@ -7,21 +7,25 @@ import { Platform, Pressable, Text, View } from "react-native";
 
 import { shortLabel, weekdayOf } from "@/lib/day";
 import { closeSheet, showSheet } from "@/lib/overlay";
+import { saveToLibrary } from "@/lib/saveNative";
+import { captureStory } from "@/lib/storyShot";
 import { notify, theme, WORDMARK_FONT } from "@/ui/kit";
 
-/** saved: 내려받음, shared: 공유 창에서 골랐음, cancel: 공유 창을 닫음, fail: 실패 */
-export type SaveResult = "saved" | "shared" | "cancel" | "fail";
+/** saved: 내려받음(앱은 사진첩에 넣음), shared: 공유 창에서 골랐음, cancel: 공유 창을 닫음, denied: 앱에서 사진 권한을 안 줌, fail: 실패 */
+export type SaveResult = "saved" | "shared" | "cancel" | "denied" | "fail";
 
 /** 결과 안내: 내려받았으면 토스트, 실패면 실패 토스트. 공유 창은 그 자체가 결과라 따로 안 띄운다 */
 export function tellSaved(r: SaveResult, savedMessage: string) {
   if (r === "saved") notify(savedMessage);
   if (r === "fail") notify("저장하지 못했어요");
+  if (r === "denied") notify("사진 저장 권한을 켜 주세요");
   return r === "saved" || r === "shared";
 }
 
 export type StoryImageEntry = { id: string; name: string; photo: string };
 
 const web = Platform.OS === "web" && typeof document !== "undefined";
+const app = Platform.OS !== "web";
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -179,6 +183,7 @@ export async function savePhoto(
   url: string,
   name: string,
 ): Promise<SaveResult> {
+  if (app) return saveToLibrary([{ src: url, name }]);
   if (!web) return "fail";
   try {
     return await deliver([asFile(await fetchBlob(url), `${name}.jpg`)], name);
@@ -192,6 +197,7 @@ export async function saveZip(
   files: { url: string; name: string }[],
   zipName: string,
 ): Promise<SaveResult> {
+  if (app) return saveToLibrary(files.map((f) => ({ src: f.url, name: f.name })));
   if (!web || !files.length) return "fail";
   try {
     return await deliver(
@@ -296,6 +302,11 @@ export async function saveStoryImage(
   date: string,
   name: string,
 ): Promise<SaveResult> {
+  if (app) {
+    if (!entries.length) return "fail";
+    const uri = await captureStory(entries, roomName, date);
+    return uri ? saveToLibrary([{ src: uri, name }]) : "fail";
+  }
   if (!web || !entries.length) return "fail";
   try {
     const W = 1080;

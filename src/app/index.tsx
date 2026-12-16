@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { Redirect, router } from 'expo-router';
+import { Redirect } from 'expo-router';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +8,7 @@ import { useScenario } from '@/data/api';
 import { IntroBackdrop, type Rect } from '@/ui/Intro';
 import { T, theme, Wordmark } from '@/ui/kit';
 import { SignInPanel } from '@/ui/SignIn';
+import { pushOnce } from '@/lib/nav';
 
 /**
  * 첫 화면 (로그인 전, 12/11 확정). 앱을 켜고 처음 한 번만 연출을 보여 준다.
@@ -54,16 +55,17 @@ export default function Home() {
 
   // 움직이는 이름 글씨: 화면 가운데에서 크게 또렷해졌다가 사진이 선명해질 때 작아지며 제자리로 내려간다
   const slot = nameSlot && { y: nameSlot.y - screen.y, h: nameSlot.h };
-  const nameLayer = slot
+  // 앱(네이티브)에서는 투명도(logo, 네이티브로 돌림)와 위치(morph, top은 JS로만 됨)를 한 칸에 섞으면 멈춘다 → 두 칸으로 나눈다
+  const nameFade = { opacity: slot ? logo : 0 };
+  const nameMove = slot
     ? {
-        opacity: logo,
         left: 0,
         right: 0,
         alignItems: 'center' as const,
         top: morph.interpolate({ inputRange: [0, 1], outputRange: [(screen.h - slot.h) / 2, slot.y] }),
         transform: [{ scale: morph.interpolate({ inputRange: [0, 1], outputRange: [NAME_BIG, 1] }) }],
       }
-    : { opacity: 0 };
+    : {};
 
   return (
     <View ref={rootRef} style={{ flex: 1, backgroundColor: theme.bg }} onLayout={() => measure(rootRef.current, setScreen)}>
@@ -82,7 +84,7 @@ export default function Home() {
           </Animated.View>
           <Animated.View pointerEvents={playing ? 'none' : 'box-none'} style={[{ gap: 14 }, rise]}>
             <SignInPanel onPhoto devLogin={false} />
-            <Pressable onPress={() => router.push('/settings/legal')} style={{ alignSelf: 'center' }}>
+            <Pressable onPress={() => pushOnce('/settings/legal')} style={{ alignSelf: 'center' }}>
               <T small faint>
                 이용약관·개인정보처리방침
               </T>
@@ -97,12 +99,14 @@ export default function Home() {
       </View>
 
       {__DEV__ && !playing && (
-        <Pressable onPress={() => router.push('/dev')} hitSlop={8} style={{ position: 'absolute', zIndex: 5, top: insets.top + 12, right: 14, backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 }}>
+        <Pressable onPress={() => pushOnce('/dev')} hitSlop={8} style={{ position: 'absolute', zIndex: 5, top: insets.top + 12, right: 14, backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 }}>
           <Text style={{ color: '#fff', fontSize: 12 }}>개발용 화면 목록</Text>
         </Pressable>
       )}
-      <Animated.View pointerEvents="none" style={[{ position: 'absolute', zIndex: 4 }, nameLayer]}>
-        <Wordmark size={NAME} color="#FFFFFF" />
+      <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 4 }, nameFade]}>
+        <Animated.View style={[{ position: 'absolute' }, nameMove]}>
+          <Wordmark size={NAME} color="#FFFFFF" />
+        </Animated.View>
       </Animated.View>
     </View>
   );

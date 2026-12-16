@@ -1,5 +1,4 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -8,6 +7,7 @@ import type { Post } from '@/data/types';
 import { formatAgo, formatTime } from '@/lib/day';
 import { Avatar, HAND_FONT, PAPER, Photo, theme } from '@/ui/kit';
 import { Burst, DoubleTap } from '@/ui/motion';
+import { pushOnce } from '@/lib/nav';
 
 /** 하트 말고 고를 수 있는 반응 (사진 상세와 같은 6개 중 나머지) */
 const MORE = ['😂', '😮', '😢', '👍', '🎉'];
@@ -44,7 +44,7 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
   return (
     <View style={{ paddingTop: 18, paddingHorizontal: 16, gap: 8 }}>
       <DoubleTap
-        onSingle={() => router.push(`/post/${p.id}`)}
+        onSingle={() => pushOnce(`/post/${p.id}`)}
         onDouble={() => !heart && toggleReaction(p.id, '❤️')}
         accessibilityLabel={`${author.name}의 사진`}
         style={[st.paper, { transform: [{ rotate: `${tilt}deg` }] }]}>
@@ -63,7 +63,7 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
 
       <View style={st.bar}>
         {reactors.length > 0 && (
-          <Pressable onPress={() => router.push(`/post/${p.id}`)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${reactors.length}명이 반응`} style={st.faces}>
+          <Pressable onPress={() => pushOnce(`/post/${p.id}`)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${reactors.length}명이 반응`} style={st.faces}>
             {reactors.slice(0, 4).map((u, i) => (
               <View key={u} style={{ marginLeft: i ? -4 : 0 }}>
                 <View style={st.face}>
@@ -87,7 +87,7 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
         <Pressable onPress={() => setPicking((v) => !v)} hitSlop={6} accessibilityRole="button" accessibilityLabel="반응 고르기" style={st.icon}>
           <Ionicons name={picking ? 'close' : 'happy-outline'} size={23} color={theme.text} />
         </Pressable>
-        <Pressable onPress={() => router.push(`/post/${p.id}`)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`댓글 ${p.comments.length}`} style={[st.icon, { flexDirection: 'row', gap: 3, width: undefined, paddingLeft: 6 }]}>
+        <Pressable onPress={() => pushOnce(`/post/${p.id}`)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`댓글 ${p.comments.length}`} style={[st.icon, { flexDirection: 'row', gap: 3, width: undefined, paddingLeft: 6 }]}>
           <Ionicons name="chatbubble-outline" size={21} color={theme.text} />
           {p.comments.length > 0 && <Text style={st.commentN}>{p.comments.length}</Text>}
         </Pressable>
@@ -113,7 +113,7 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
       </View>
 
       {last && (
-        <Pressable onPress={() => router.push(`/post/${p.id}`)} accessibilityRole="button" accessibilityLabel={`최근 댓글 ${nameOf(last.authorId)}: ${last.text}`} style={st.comment}>
+        <Pressable onPress={() => pushOnce(`/post/${p.id}`)} accessibilityRole="button" accessibilityLabel={`최근 댓글 ${nameOf(last.authorId)}: ${last.text}`} style={st.comment}>
           <Text numberOfLines={1} style={st.commentText}>
             <Text style={st.commentName}>{nameOf(last.authorId)}</Text> {last.text}
           </Text>

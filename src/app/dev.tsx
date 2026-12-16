@@ -1,9 +1,9 @@
-import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import { setScenario, useScenario } from '@/data/api';
 import { Choice, Notice, Row, Screen, SectionTitle, T, ToggleRow } from '@/ui/kit';
 import { current, setDesign, type Mode } from '@/ui/palette';
+import { pushOnce } from '@/lib/nav';
 
 const SCREENS: [string, string, string][] = [
   ['시작', '첫 화면 (로그인 전, 카카오·Google 로그인)', '/'],
@@ -86,7 +86,7 @@ export default function Dev() {
                 // 로그인 전 화면은 로그아웃 상태로 바꿔서 연다
                 const out = href === '/' || href.startsWith('/login') || href.includes('out=1');
                 setScenario({ signedIn: !out });
-                router.push(href.replace('?out=1', ''));
+                pushOnce(href.replace('?out=1', ''));
               }} />
           ))}
         </View>

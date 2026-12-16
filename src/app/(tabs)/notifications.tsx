@@ -1,11 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { getNotifications, markAllRead, markRead, now, useQuery, userById } from '@/data/api';
 import { formatAgo } from '@/lib/day';
-import { Avatar, Empty, ErrorBox, Loading, Screen, theme } from '@/ui/kit';
+import { Avatar, Empty, ErrorBox, Screen, Skeleton, theme } from '@/ui/kit';
+import { pushOnce } from '@/lib/nav';
 
 /**
  * 알림 (12/15): 인스타 알림처럼 한 줄 = 왼쪽 얼굴 · 가운데 글 · 오른쪽 그 사진 작게
@@ -17,6 +17,8 @@ export default function Notifications() {
   const unread = q.data?.some((n) => !n.read);
   return (
     <Screen
+      tab="notifications"
+      refresh
       back={false}
       title="알림"
       right={
@@ -26,7 +28,7 @@ export default function Notifications() {
           </Pressable>
         ) : undefined
       }>
-      {q.loading && <Loading />}
+      {q.loading && <Skeleton kind="list" />}
       {q.error && <ErrorBox message={q.error} />}
       {q.data?.length === 0 && <Empty title="새 알림이 없어요" />}
       <View style={{ marginHorizontal: -16 }}>
@@ -35,9 +37,9 @@ export default function Notifications() {
             key={n.id}
             onPress={() => {
               markRead(n.id);
-              if (n.kind === 'expiring' && n.date) router.push(`/room/${n.roomId}?date=${n.date}`);
-              else if (n.postId) router.push(`/post/${n.postId}`);
-              else router.push(`/room/${n.roomId}`);
+              if (n.kind === 'expiring' && n.date) pushOnce(`/room/${n.roomId}?date=${n.date}`);
+              else if (n.postId) pushOnce(`/post/${n.postId}`);
+              else pushOnce(`/room/${n.roomId}`);
             }}
             style={({ pressed }) => [st.row, !n.read && st.unread, pressed && { opacity: 0.6 }]}>
             {n.kind === 'expiring' ? (
@@ -68,7 +70,7 @@ export default function Notifications() {
 const st = StyleSheet.create({
   readAll: { color: theme.sub, fontSize: 13 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16 },
-  unread: { backgroundColor: theme.dark ? 'rgba(200,23,58,0.07)' : theme.primarySoft },
+  unread: { backgroundColor: theme.dark ? 'rgba(200,23,58,0.07)' : 'rgba(176,16,42,0.045)' },
   icon: { width: 40, height: 40, borderRadius: 20, backgroundColor: theme.fill, alignItems: 'center', justifyContent: 'center' },
   text: { color: theme.text, fontSize: 14, lineHeight: 20 },
   time: { color: theme.faint, fontSize: 12, fontWeight: '400' },

@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "roovi",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": false
     },
@@ -26,7 +26,34 @@
     },
     "plugins": [
       "expo-router",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 110,
+          "backgroundColor": "#111113"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "룸에 올릴 사진을 고르려면 사진 접근 권한이 필요해요.",
+          "cameraPermission": "룸에 올릴 사진을 찍으려면 카메라 권한이 필요해요.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "사진을 저장하려면 사진 접근 권한이 필요해요.",
+          "savePhotosPermission": "사진과 STORY를 사진첩에 저장하려면 권한이 필요해요.",
+          "isAccessMediaLocationEnabled": false,
+          "granularPermissions": [
+            "photo"
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false,

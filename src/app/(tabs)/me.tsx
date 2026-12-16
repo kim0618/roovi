@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { getMe, getMyWeek, signOut, useQuery } from '@/data/api';
 import { Avatar, Loading, Screen, theme } from '@/ui/kit';
+import { pushOnce } from '@/lib/nav';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
 
@@ -20,8 +21,8 @@ export default function Me() {
   if (!q.data) return <Screen back={false} title="나">{<Loading />}</Screen>;
   const me = q.data;
   return (
-    <Screen back={false} title="나">
-      <Pressable onPress={() => router.push('/settings/profile')} accessibilityRole="button" accessibilityLabel="프로필 수정" style={st.profile}>
+    <Screen tab="me" back={false} title="나">
+      <Pressable onPress={() => pushOnce('/settings/profile')} accessibilityRole="button" accessibilityLabel="프로필 수정" style={st.profile}>
         <Avatar user={me} size={60} />
         <View style={{ flex: 1, gap: 3 }}>
           <Text style={st.name}>{me.name}</Text>
@@ -37,7 +38,7 @@ export default function Me() {
             const today = i === week.data!.length - 1;
             const day = Number(d.date.slice(8));
             return (
-              <Pressable key={d.date} disabled={!d.post} onPress={() => d.post && router.push(`/post/${d.post.id}`)} accessibilityLabel={`${day}일 ${d.count ? `사진 ${d.count}장` : '사진 없음'}`} style={{ flex: 1, gap: 5, alignItems: 'center' }}>
+              <Pressable key={d.date} disabled={!d.post} onPress={() => d.post && pushOnce(`/post/${d.post.id}`)} accessibilityLabel={`${day}일 ${d.count ? `사진 ${d.count}장` : '사진 없음'}`} style={{ flex: 1, gap: 5, alignItems: 'center' }}>
                 <View style={[st.cell, today && { borderColor: theme.primaryText, borderWidth: 1.5 }]}>
                   {d.post && <Image source={{ uri: d.post.photo }} style={StyleSheet.absoluteFill} contentFit="cover" />}
                   {d.count > 1 && (
@@ -77,10 +78,10 @@ export default function Me() {
           style={st.plain}>
           <Text style={st.plainText}>로그아웃</Text>
         </Pressable>
-        <Pressable onPress={() => router.push('/settings/delete-account')} accessibilityRole="button" style={st.plain}>
+        <Pressable onPress={() => pushOnce('/settings/delete-account')} accessibilityRole="button" style={st.plain}>
           <Text style={[st.plainText, { color: theme.danger }]}>계정 삭제</Text>
         </Pressable>
-        <Pressable onPress={() => router.push('/admin')} accessibilityRole="button" style={st.plain}>
+        <Pressable onPress={() => pushOnce('/admin')} accessibilityRole="button" style={st.plain}>
           <Text style={[st.plainText, { color: theme.faint, fontSize: 13 }]}>관리자 화면 (운영자만)</Text>
         </Pressable>
       </View>
@@ -92,7 +93,7 @@ function Group({ items }: { items: { icon: Icon; label: string; to: string }[] }
   return (
     <View style={st.group}>
       {items.map((it, i) => (
-        <Pressable key={it.to} onPress={() => router.push(it.to as never)} accessibilityRole="button" style={({ pressed }) => [st.item, i > 0 && st.itemLine, pressed && { opacity: 0.6 }]}>
+        <Pressable key={it.to} onPress={() => pushOnce(it.to as never)} accessibilityRole="button" style={({ pressed }) => [st.item, i > 0 && st.itemLine, pressed && { opacity: 0.6 }]}>
           <Ionicons name={it.icon} size={19} color={theme.text} />
           <Text style={st.itemText}>{it.label}</Text>
           <Ionicons name="chevron-forward" size={16} color={theme.faint} />

@@ -1,13 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { getStories, markStorySaved, meId, now, useQuery, type StoryListItem } from '@/data/api';
 import { dayTitle, formatExpiry, isLastDay } from '@/lib/day';
 import { fileName, saveStoryImage, tellSaved } from '@/lib/save';
-import { Collage, Empty, ErrorBox, Loading, Screen, T, theme } from '@/ui/kit';
+import { Collage, Empty, ErrorBox, Screen, Skeleton, T, theme } from '@/ui/kit';
 import { Sand } from '@/ui/motion';
+import { pushOnce } from '@/lib/nav';
 
 /**
  * STORY 탭 = 사라지기 전에 챙기는 곳 (12/14)
@@ -24,8 +24,8 @@ export default function Stories() {
   // 곧 사라지는 날을 맨 위로
   const ordered = [...groups.entries()].sort(([a], [b]) => Number(isLastDay(b, now())) - Number(isLastDay(a, now())));
   return (
-    <Screen brand tagline="STORY" back={false}>
-      {q.loading && <Loading />}
+    <Screen tab="stories" refresh brand tagline="STORY" back={false}>
+      {q.loading && <Skeleton kind="stories" />}
       {q.error && <ErrorBox message={q.error} />}
       {q.data && q.data.length === 0 && <Empty title="아직 STORY가 없어요" />}
       {ordered.map(([date, items]) => {
@@ -65,7 +65,9 @@ export default function Stories() {
 function StoryTile({ s, urgent }: { s: StoryListItem; urgent: boolean }) {
   return (
     <View style={st.tile}>
-      <Pressable onPress={() => router.push(`/room/${s.room.id}/story/${s.date}`)} accessibilityRole="button" accessibilityLabel={`${s.room.name} STORY`} style={({ pressed }) => [StyleSheet.absoluteFill, pressed && { opacity: 0.85 }]}>
+      {/* 높이 잡기: 앱(네이티브)은 줄바꿈 칸 안에서 % 너비 + aspectRatio를 높이로 바꾸지 않아 카드 높이가 0이 된다 */}
+      <View style={{ width: '100%', aspectRatio: 4 / 5 }} />
+      <Pressable onPress={() => pushOnce(`/room/${s.room.id}/story/${s.date}`)} accessibilityRole="button" accessibilityLabel={`${s.room.name} STORY`} style={({ pressed }) => [StyleSheet.absoluteFill, pressed && { opacity: 0.85 }]}>
         <Collage photos={s.picks.map((p) => p.photo)} radius={0} style={StyleSheet.absoluteFill} />
         <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.88)']} locations={[0, 0.5, 1]} style={st.shade} />
         <View style={st.info}>
@@ -106,7 +108,7 @@ function StoryTile({ s, urgent }: { s: StoryListItem; urgent: boolean }) {
 const st = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
-  tile: { width: '48.4%', aspectRatio: 4 / 5, borderRadius: 18, overflow: 'hidden', backgroundColor: theme.fill },
+  tile: { width: '48.4%', borderRadius: 18, overflow: 'hidden', backgroundColor: theme.fill },
   shade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '50%' },
   info: { position: 'absolute', left: 0, right: 44, bottom: 0, paddingHorizontal: 12, paddingBottom: 11, gap: 1 },
   name: { color: '#fff', fontSize: 16, fontWeight: '700' },

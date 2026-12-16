@@ -5,11 +5,12 @@ import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } 
 
 import { addComment, blockUser, deleteComment, deletePost, getPost, meId, now, toggleReaction, useQuery, userById } from '@/data/api';
 import { formatAgo, formatTime, shortLabel, weekdayOf } from '@/lib/day';
-import { Avatar, confirmAsk, ErrorBox, goBack, Loading, Photo, Screen, theme } from '@/ui/kit';
+import { Avatar, confirmAsk, ErrorBox, goBack, Photo, Screen, Skeleton, theme } from '@/ui/kit';
 import { Burst, DoubleTap, StretchDots } from '@/ui/motion';
 import { useBackToClose } from '@/lib/backClose';
 import { showSheet } from '@/lib/overlay';
 import { fileName, savePhoto, tellSaved } from '@/lib/save';
+import { pushOnce } from '@/lib/nav';
 
 const EMOJIS = ['❤️', '😂', '😮', '😢', '👍', '🎉'];
 const DAY = 24 * 60 * 60 * 1000;
@@ -30,7 +31,7 @@ export default function PostDetail() {
   const closeMenu = useCallback(() => setMenu(false), []);
   const dismissMenu = useBackToClose(menu, closeMenu);
 
-  if (q.loading) return <Screen title="">{<Loading />}</Screen>;
+  if (q.loading) return <Screen title="">{<Skeleton kind="post" />}</Screen>;
   if (q.error || !q.data)
     return (
       <Screen title="">
@@ -118,7 +119,7 @@ export default function PostDetail() {
             />
           ) : (
             <>
-              <MenuItem close={dismissMenu} label="신고" icon="flag-outline" danger onPress={() => router.push(`/report/${post.id}`)} />
+              <MenuItem close={dismissMenu} label="신고" icon="flag-outline" danger onPress={() => pushOnce(`/report/${post.id}`)} />
               <MenuItem
                 close={dismissMenu}
                 label={`${author.name}님 차단`}
@@ -242,7 +243,7 @@ function MenuItem({ label, icon, danger, onPress, close }: { close: (after?: () 
       // 메뉴를 닫는 뒤로 기록 되돌리기가 끝난 뒤에 실행해야 화면 이동이 취소되지 않는다
       onPress={() => close(onPress)}
       accessibilityRole="button"
-      style={({ pressed }) => [st.menuItem, pressed && { backgroundColor: 'rgba(255,255,255,0.05)' }]}>
+      style={({ pressed }) => [st.menuItem, pressed && { backgroundColor: theme.dark ? 'rgba(255,255,255,0.05)' : theme.fill }]}>
       <Text style={[st.menuText, danger && { color: theme.danger }]}>{label}</Text>
       <Ionicons name={icon} size={18} color={danger ? theme.danger : theme.text} />
     </Pressable>

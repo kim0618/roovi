@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { NanumPenScript_400Regular } from '@expo-google-fonts/nanum-pen-script/400Regular';
+import * as Clipboard from 'expo-clipboard';
 import { useFonts } from 'expo-font';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -196,8 +197,9 @@ function FanCard({ uri, side }: { uri: string; side: -1 | 1 }) {
 
 async function copy(inv: Invite) {
   if (Platform.OS === 'web') await navigator.clipboard?.writeText(linkOf(inv)).catch(() => {});
-  else await Share.share({ message: linkOf(inv) });
-  if (Platform.OS === 'web') notify('링크를 복사했어요');
+  else await Clipboard.setStringAsync(linkOf(inv));
+  // 안드로이드 13 이상은 시스템이 복사 미리보기를 직접 띄우므로 겹치지 않게 뺀다
+  if (!(Platform.OS === 'android' && Number(Platform.Version) >= 33)) notify('링크를 복사했어요');
 }
 
 const st = StyleSheet.create({

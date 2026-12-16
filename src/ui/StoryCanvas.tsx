@@ -2,7 +2,7 @@ import { NanumPenScript_400Regular } from '@expo-google-fonts/nanum-pen-script/4
 import { useFonts } from 'expo-font';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { shortLabel, weekdayOf } from '@/lib/day';
@@ -24,8 +24,11 @@ const INK = '#3B2F27';
 // 사진마다 기울기 (같은 STORY는 늘 같은 모양이 나오게 고정 값)
 const TILT = [-2, 1.6, 1.2, -1.5, 2, -1, -1.8, 1.3, 2.1, -1.2];
 
-/** preview: 앱 안 미리보기. 인스타 스토리에 가려지는 위·아래 자리를 줄여 사진을 키운다(저장 이미지는 preview 없이 그대로 비움) */
-export function StoryCanvas({ entries, roomName, date, ratio = 9 / 16, preview = false }: { entries: StoryCanvasEntry[]; roomName: string; date: string; ratio?: number; preview?: boolean }) {
+/**
+ * preview: 앱 안 미리보기. 인스타 스토리에 가려지는 위·아래 자리를 줄여 사진을 키운다(저장 이미지는 preview 없이 그대로 비움)
+ * bare + onReady: 앱에서 STORY 이미지를 저장할 때(src/lib/storyShot.tsx). 모서리·테두리 없이 그리고, 글꼴과 사진이 다 뜨면 알린다
+ */
+export function StoryCanvas({ entries, roomName, date, ratio = 9 / 16, preview = false, bare = false, onReady }: { entries: StoryCanvasEntry[]; roomName: string; date: string; ratio?: number; preview?: boolean; bare?: boolean; onReady?: () => void }) {
   const [fontsLoaded] = useFonts({ [HAND]: NanumPenScript_400Regular });
   const hand = fontsLoaded ? HAND : undefined;
   const n = entries.length;
@@ -53,6 +56,16 @@ export function StoryCanvas({ entries, roomName, date, ratio = 9 / 16, preview =
   const totalH = (c: { h: number }) => (stack ? c.h * rows - c.h * OVER * (rows - 1) : c.h * rows + gapY * (rows - 1));
   while (w > 0 && totalH(fit(w)) > area.h) w -= 1;
   const card = fit(Math.max(0, w));
+  const [loaded, setLoaded] = useState(0);
+  const told = useRef(false);
+  const ready = fontsLoaded && card.w > 0 && loaded >= n;
+  useEffect(() => {
+    if (!ready || !onReady || told.current) return;
+    told.current = true;
+    // 사진이 뜬 다음 한 번 더 그려질 틈을 준다
+    const t = setTimeout(onReady, 120);
+    return () => clearTimeout(t);
+  }, [ready, onReady]);
   const grid: StoryCanvasEntry[][] = [];
   for (let i = 0; i < n; i += cols) grid.push(entries.slice(i, i + cols));
 
@@ -61,6 +74,7 @@ export function StoryCanvas({ entries, roomName, date, ratio = 9 / 16, preview =
       onLayout={(e) => setRootW(e.nativeEvent.layout.width || 358)}
       style={[
         st.root,
+        bare && { borderRadius: 0, borderWidth: 0 },
         {
           aspectRatio: ratio,
           paddingHorizontal: 20 * k,
@@ -81,7 +95,7 @@ export function StoryCanvas({ entries, roomName, date, ratio = 9 / 16, preview =
                 const i = r * cols + c;
                 return (
                   <View key={e.id} style={[st.polaroid, { width: card.w, padding: card.pad, paddingBottom: 0, shadowRadius: 8 * k, transform: [{ rotate: `${TILT[i % TILT.length]}deg` }] }]}>
-                    <Image source={{ uri: e.photo }} style={{ width: card.w - card.pad * 2, aspectRatio: 1 }} contentFit="cover" />
+                    <Image source={{ uri: e.photo }} style={{ width: card.w - card.pad * 2, aspectRatio: 1 }} contentFit="cover" onLoad={() => setLoaded((v) => v + 1)} onError={() => setLoaded((v) => v + 1)} />
                     <View style={{ height: card.bottom, justifyContent: 'center' }}>
                       <Text numberOfLines={1} style={{ fontFamily: hand, color: INK, fontSize: Math.max(15 * k, Math.min(26 * k, card.w * 0.15)) }}>
                         {e.name}
