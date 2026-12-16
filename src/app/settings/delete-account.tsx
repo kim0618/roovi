@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { signOut } from '@/data/api';
+import { deleteAccount } from '@/data/api';
 import { router } from 'expo-router';
 import { useState, type ComponentProps } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Btn, confirmAsk, Screen, theme } from '@/ui/kit';
+import { Btn, confirmAsk, notify, Screen, theme } from '@/ui/kit';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
 
@@ -22,8 +22,10 @@ export default function DeleteAccount() {
     <Screen
       title="계정 삭제"
       footer={<Btn label="계정 삭제" kind="danger" disabled={!ok} onPress={() => confirmAsk('정말 삭제할까요? 되돌릴 수 없어요.', () => {
-              signOut();
-              router.replace('/');
+              deleteAccount().then(
+                () => router.replace('/'),
+                (e: unknown) => notify(e instanceof Error ? e.message : '잠시 뒤에 다시 시도해 주세요.'),
+              );
             }, '삭제')} />}>
       <Text style={st.lead}>계정을 삭제하면</Text>
       <View style={{ gap: 16 }}>

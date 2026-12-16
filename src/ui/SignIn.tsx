@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { signIn, useScenario } from '@/data/api';
+import { isSignedUp, signIn, useScenario } from '@/data/api';
 
 import { Notice, notify, T, theme } from './kit';
 
@@ -30,7 +30,7 @@ export function SignInPanel({
     setBusy(true);
     try {
       await signIn(asNew);
-      if (asNew) router.replace({ pathname: '/onboarding/terms', params: { next } });
+      if (asNew && !isSignedUp()) router.replace({ pathname: '/onboarding/terms', params: { next } });
       else router.replace(next as never);
     } catch (e) {
       notify(e instanceof Error ? e.message : '로그인하지 못했어요');

@@ -146,15 +146,18 @@ export default function InviteScreen() {
               <Ionicons name="link-outline" size={18} color={inv.token === current?.token ? theme.primaryText : theme.sub} />
               <View style={{ flex: 1 }}>
                 <Text numberOfLines={1} style={st.linkUrl}>
-                  {linkOf(inv).replace('https://', '')}
+                  {/* 링크 원문은 만든 기기만 안다(DB에는 해시만). 다른 기기에서 만든 링크는 주소를 가리고 폐기만 */}
+                  {inv.token.startsWith('id:') ? 'roovi.pages.dev/invite/…' : linkOf(inv).replace('https://', '')}
                 </Text>
                 <Text style={st.linkMeta}>
                   {inv.uses}/{inv.maxUses}명 · {Math.round((inv.expiresAt - now()) / HOUR)}시간 남음
                 </Text>
               </View>
-              <Pressable onPress={() => copy(inv)} hitSlop={6} accessibilityRole="button" accessibilityLabel="링크 복사" style={st.smallBtn}>
-                <Text style={st.smallBtnText}>복사</Text>
-              </Pressable>
+              {!inv.token.startsWith('id:') && (
+                <Pressable onPress={() => copy(inv)} hitSlop={6} accessibilityRole="button" accessibilityLabel="링크 복사" style={st.smallBtn}>
+                  <Text style={st.smallBtnText}>복사</Text>
+                </Pressable>
+              )}
               {canRevoke(inv) && (
                 <Pressable onPress={() => confirmAsk('이 링크로는 더 이상 들어올 수 없어요.', () => revokeInvite(inv.token), '폐기')} hitSlop={6} accessibilityRole="button" accessibilityLabel="링크 폐기">
                   <Ionicons name="close" size={18} color={theme.faint} />

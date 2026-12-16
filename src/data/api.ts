@@ -1,13 +1,20 @@
 // 화면이 부르는 유일한 데이터 입구.
-// 지금은 가짜 데이터(mock.ts)를 메모리에서 바꾸고, 기능 구현 단계에서 이 파일 안쪽만 Supabase·Worker 호출로 바꾼다.
-// 권한 판단(들어온 뒤 사진만, 만료, 삭제)은 나중에 DB·Worker가 하지만, 화면 확인을 위해 여기서 같은 규칙을 흉내 낸다.
+// `.env`에 서버 주소(EXPO_PUBLIC_SUPABASE_URL 등, remote/config.ts)가 있으면 진짜 서버(Supabase·Worker)를,
+// 없으면 가짜 데이터(mock.ts)를 쓴다. 두 경우 모두 같은 모양의 데이터 묶음(db)을 놓고 아래 계산을 똑같이 한다.
+// 진짜 서버일 때 권한 판단(들어온 뒤 사진만, 만료, 삭제, 차단)은 DB(RLS)·Worker가 하고 이미 거른 것만 온다.
+// 가짜 데이터일 때는 화면 확인을 위해 여기서 같은 규칙을 흉내 낸다(canView).
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { dayStartOf, expiresAtOf, recordDateOf, visibleDates, type RecordDate } from '@/lib/day';
 
-import * as db from './mock';
+import * as mockDb from './mock';
+import * as R from './remote';
+import { REMOTE } from './remote/config';
 import type { AppNotification, Comment, DevScenario, Invite, Membership, Post, Room, User } from './types';
+
+type Db = typeof mockDb & { unseen?: Record<string, number> };
+const db: Db = REMOTE ? (R.remoteDb as unknown as Db) : mockDb;
 
 // ---------- 변경 알림 (화면 새로 그리기) ----------
 
@@ -28,6 +35,27 @@ function subscribe(l: () => void) {
 }
 
 export class ApiError extends Error {}
+
+/** 진짜 서버에 붙어 있는지(개발 화면 표시용) */
+export const isRemote = REMOTE;
+
+// 진짜 서버: 저장된 로그인 정보를 읽고, 로그인 상태가 바뀌면 화면을 다시 그린다
+if (REMOTE) void R.initAuth(changed).then(changed);
+
+/** 가입(이름·동의)까지 마친 계정인지. 진짜 서버에서 이미 가입한 사람은 로그인 뒤 동의·프로필 화면을 건너뛴다 */
+export const isSignedUp = () => (REMOTE ? R.remoteDb.hasProfile : false);
+
+/** 읽기 전에 서버에서 최신 묶음을 받는다(가짜 데이터면 아무것도 안 함) */
+async function pull() {
+  if (REMOTE) await R.sync();
+}
+
+/** 진짜 서버 쓰기: 끝나면 화면을 다시 그린다 */
+async function write<T>(fn: () => Promise<T>): Promise<T> {
+  const out = await fn();
+  changed();
+  return out;
+}
 
 /** 연결 끊김 문구. 화면(ErrorBox)은 이 문구일 때 "다시 시도"를 보여 준다 */
 export const NETWORK_ERROR = '연결이 끊겼어요';
@@ -138,6 +166,7 @@ export type RoomSummary = {
 
 export async function getRooms(): Promise<RoomSummary[]> {
   guardNetwork();
+  await pull();
   const dates = visibleDates(now());
   const list = db.rooms
     .filter((r) => myMembership(r))
@@ -152,7 +181,7 @@ export async function getRooms(): Promise<RoomSummary[]> {
         lastPost: last && { author: userById(last.authorId), message: last.message, createdAt: last.createdAt },
         recent: [...visible].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8).map((p) => ({ id: p.id, photo: p.photo, date: recordDateOf(p.createdAt) })),
         photoCount: visible.length,
-        unseen: db.seenRooms.includes(room.id) ? 0 : room.id === 'r4' ? 1 : room.id === 'r1' ? 2 : 0,
+        unseen: db.unseen ? (db.unseen[room.id] ?? 0) : db.seenRooms.includes(room.id) ? 0 : room.id === 'r4' ? 1 : room.id === 'r1' ? 2 : 0,
         members: [...room.members]
           .sort((a, b) => Number(b.userId === meId()) - Number(a.userId === meId()))
           .map((m) => ({ user: userById(m.userId), postedToday: visible.some((p) => p.authorId === m.userId && recordDateOf(p.createdAt) === dates[0]) })),
@@ -166,7 +195,9 @@ export async function getRooms(): Promise<RoomSummary[]> {
 export function markRoomSeen(roomId: string) {
   if (db.seenRooms.includes(roomId)) return;
   db.seenRooms.push(roomId);
+  if (db.unseen) db.unseen[roomId] = 0;
   changed();
+  if (REMOTE) void R.markRoomSeen(roomId).catch(() => undefined);
 }
 
 // ---------- 룸 화면 ----------
@@ -192,6 +223,7 @@ export type RoomDetail = {
 
 export async function getRoom(id: string): Promise<RoomDetail> {
   guardNetwork();
+  await pull();
   const room = roomOrThrow(id);
   const me = myMembership(room)!;
   const today = recordDateOf(now());
@@ -220,6 +252,7 @@ export type PostDetail = { post: Post; room: Room; author: User; date: RecordDat
 
 export async function getPost(id: string): Promise<PostDetail> {
   guardNetwork();
+  await pull();
   const post = db.posts.find((p) => p.id === id);
   const room = post && db.rooms.find((r) => r.id === post.roomId);
   if (!post || !room || !canView(post, room)) throw new ApiError('사진을 볼 수 없어요. 삭제됐거나 기간이 지났어요.');
@@ -232,6 +265,7 @@ export async function getPost(id: string): Promise<PostDetail> {
 }
 
 export async function toggleReaction(postId: string, emoji: string) {
+  if (REMOTE) return write(() => R.toggleReaction(postId, emoji));
   const post = db.posts.find((p) => p.id === postId)!;
   let r = post.reactions.find((x) => x.emoji === emoji);
   if (!r) {
@@ -244,6 +278,7 @@ export async function toggleReaction(postId: string, emoji: string) {
 }
 
 export async function addComment(postId: string, text: string) {
+  if (REMOTE) return write(() => R.addComment(postId, text));
   const post = db.posts.find((p) => p.id === postId)!;
   const c: Comment = { id: `c${Date.now()}`, authorId: db.ME, text, createdAt: now() };
   post.comments = [...post.comments, c];
@@ -251,18 +286,21 @@ export async function addComment(postId: string, text: string) {
 }
 
 export async function deleteComment(postId: string, commentId: string) {
+  if (REMOTE) return write(() => R.deleteComment(commentId));
   const post = db.posts.find((p) => p.id === postId)!;
   post.comments = post.comments.filter((c) => c.id !== commentId);
   changed();
 }
 
 export async function deletePost(postId: string) {
+  if (REMOTE) return write(() => R.deletePost(postId));
   const post = db.posts.find((p) => p.id === postId)!;
   post.deleted = true;
   changed();
 }
 
 export async function reportPost(postId: string, reason: string) {
+  if (REMOTE) return write(() => R.reportPost(postId, reason));
   if (db.reports.some((r) => r.postId === postId && r.reporterId === db.ME)) throw new ApiError('이미 신고한 사진이에요');
   db.reports.push({ id: `rep${Date.now()}`, postId, reporterId: db.ME, reason, createdAt: now(), status: 'open' });
   const post = db.posts.find((p) => p.id === postId);
@@ -272,17 +310,20 @@ export async function reportPost(postId: string, reason: string) {
 }
 
 export async function blockUser(userId: string) {
+  if (REMOTE) return write(() => R.blockUser(userId));
   if (!db.blocked.includes(userId)) db.blocked.push(userId);
   changed();
 }
 
 export async function unblockUser(userId: string) {
+  if (REMOTE) return write(() => R.unblockUser(userId));
   const i = db.blocked.indexOf(userId);
   if (i >= 0) db.blocked.splice(i, 1);
   changed();
 }
 
 export async function getBlocked(): Promise<User[]> {
+  await pull();
   return wait(db.blocked.map(userById));
 }
 
@@ -302,6 +343,7 @@ export type StoryDetail = { room: Room; date: RecordDate; expiresAt: number; ent
 
 export async function getStory(roomId: string, date: RecordDate): Promise<StoryDetail> {
   guardNetwork();
+  await pull();
   const room = roomOrThrow(roomId);
   const me = myMembership(room)!;
   const dayPosts = db.posts
@@ -322,6 +364,7 @@ export type StoryListItem = { room: Room; date: RecordDate; expiresAt: number; p
 
 export async function getStories(): Promise<StoryListItem[]> {
   guardNetwork();
+  await pull();
   const today = recordDateOf(now());
   const out: StoryListItem[] = [];
   for (const room of db.rooms.filter((r) => myMembership(r))) {
@@ -346,6 +389,7 @@ export async function getStories(): Promise<StoryListItem[]> {
 
 /** STORY를 기기에 저장했다고 표시 (STORY 탭 "저장함"·"저장 안 한 STORY"에 쓰임) */
 export async function markStorySaved(roomId: string, date: RecordDate) {
+  if (REMOTE) return write(() => R.markStorySaved(roomId, date));
   db.storySaves[`${roomId}:${date}`] = true;
   changed();
 }
@@ -357,6 +401,7 @@ export function storyPickOf<P extends Pick<Post, 'id' | 'authorId' | 'createdAt'
 }
 
 export async function setStoryPick(roomId: string, date: RecordDate, userId: string, postId: string) {
+  if (REMOTE) return write(() => R.setStoryPick(roomId, date, userId, postId));
   db.storyPicks[`${roomId}:${date}:${db.ME}:${userId}`] = postId;
   changed();
 }
@@ -367,6 +412,7 @@ export type UploadState = { used: number; limit: number; blocked: boolean };
 
 export async function getUploadState(): Promise<UploadState> {
   guardNetwork();
+  if (REMOTE) return R.getUploadState();
   return wait({
     used: db.scenario.dailyLimitReached ? db.quota.limit : db.quota.used,
     limit: db.quota.limit,
@@ -384,6 +430,7 @@ export function uploadLockReason(): string | undefined {
 
 export async function uploadPost(photo: string, roomIds: string[], message: string) {
   guardNetwork();
+  if (REMOTE) return write(() => R.uploadPost(photo, roomIds, message));
   if (db.scenario.uploadBlocked) throw new ApiError('지금은 사진을 올릴 수 없어요');
   if (db.scenario.dailyLimitReached || db.quota.used >= db.quota.limit) throw new ApiError('오늘은 10장을 모두 올렸어요. 새벽 4시에 다시 채워져요.');
   roomIds.forEach((roomId, i) => {
@@ -403,6 +450,7 @@ export async function uploadPost(photo: string, roomIds: string[], message: stri
 }
 
 export async function getMyRooms(): Promise<Room[]> {
+  await pull();
   return wait(db.rooms.filter((r) => myMembership(r)));
 }
 
@@ -410,6 +458,14 @@ export async function getMyRooms(): Promise<Room[]> {
 
 export async function createRoom(name: string): Promise<Room> {
   guardNetwork();
+  if (REMOTE) {
+    const id = await R.createRoom(name);
+    await R.sync(true);
+    changed();
+    const made = db.rooms.find((r) => r.id === id);
+    if (!made) throw new ApiError('룸을 찾을 수 없어요.');
+    return made;
+  }
   const mine = db.rooms.filter((r) => r.ownerId === db.ME).length;
   if (mine >= 5) throw new ApiError('룸은 5개까지 만들 수 있어요.');
   const room: Room = {
@@ -427,11 +483,13 @@ export async function createRoom(name: string): Promise<Room> {
 }
 
 export async function getInvites(roomId: string): Promise<Invite[]> {
+  if (REMOTE) return R.getInvites(roomId);
   return wait(db.invites.filter((i) => i.roomId === roomId && !i.revoked && i.expiresAt > now() && i.uses < i.maxUses));
 }
 
 export async function createInvite(roomId: string, opts: { hours: number; maxUses: number; includeToday: boolean }): Promise<Invite> {
   guardNetwork();
+  if (REMOTE) return write(() => R.createInvite(roomId, opts));
   const inv: Invite = {
     token: Math.random().toString(36).slice(2, 10),
     roomId,
@@ -447,6 +505,7 @@ export async function createInvite(roomId: string, opts: { hours: number; maxUse
 }
 
 export async function revokeInvite(token: string) {
+  if (REMOTE) return write(() => R.revokeInvite(token));
   const inv = db.invites.find((i) => i.token === token);
   if (inv) inv.revoked = true;
   changed();
@@ -458,6 +517,19 @@ export type InviteView =
 
 export async function getInvite(token: string): Promise<InviteView> {
   guardNetwork();
+  if (REMOTE) {
+    const v = await R.getInvite(token);
+    if (v.status !== 'ok') return { status: v.status };
+    const roomId = v.room_id ?? '';
+    return {
+      status: 'ok',
+      invite: { token, roomId, createdBy: '', expiresAt: 0, maxUses: 0, uses: 0, includeToday: v.include_today },
+      room: { id: roomId, name: v.room_name, coverColor: v.cover_color, ownerId: '', members: [], createdAt: 0 },
+      inviter: { id: '', name: v.inviter?.name ?? '', color: v.inviter?.color ?? '#8a8f98' },
+      memberCount: v.member_count,
+      alreadyMember: v.already_member,
+    };
+  }
   const invite = db.invites.find((i) => i.token === token && !i.revoked);
   if (!invite) return wait({ status: 'not_found' as const });
   const target = db.rooms.find((r) => r.id === invite.roomId);
@@ -480,6 +552,11 @@ export async function getInvite(token: string): Promise<InviteView> {
 }
 
 export async function joinByInvite(token: string): Promise<string> {
+  if (REMOTE) {
+    const v = await getInvite(token);
+    if (v.status === 'ok' && v.alreadyMember && v.room.id) return v.room.id;
+    return write(() => R.joinByInvite(token));
+  }
   const v = await getInvite(token);
   if (v.status !== 'ok') throw new ApiError('초대 링크를 쓸 수 없어요.');
   if (!v.alreadyMember) {
@@ -491,28 +568,33 @@ export async function joinByInvite(token: string): Promise<string> {
 }
 
 export async function renameRoom(roomId: string, name: string) {
+  if (REMOTE) return write(() => R.renameRoom(roomId, name));
   roomOrThrow(roomId).name = name;
   changed();
 }
 
 export async function transferOwner(roomId: string, userId: string) {
+  if (REMOTE) return write(() => R.transferOwner(roomId, userId));
   roomOrThrow(roomId).ownerId = userId;
   changed();
 }
 
 export async function kickMember(roomId: string, userId: string) {
+  if (REMOTE) return write(() => R.kickMember(roomId, userId));
   const room = roomOrThrow(roomId);
   room.members = room.members.filter((m) => m.userId !== userId);
   changed();
 }
 
 export async function leaveRoom(roomId: string) {
+  if (REMOTE) return write(() => R.leaveRoom(roomId));
   const room = roomOrThrow(roomId);
   room.members = room.members.filter((m) => m.userId !== db.ME);
   changed();
 }
 
 export async function deleteRoom(roomId: string) {
+  if (REMOTE) return write(() => R.deleteRoom(roomId));
   const i = db.rooms.findIndex((r) => r.id === roomId);
   if (i >= 0) db.rooms.splice(i, 1);
   changed();
@@ -522,6 +604,7 @@ export async function deleteRoom(roomId: string) {
 
 export async function getNotifications(): Promise<(AppNotification & { roomName: string; photo?: string })[]> {
   guardNetwork();
+  await pull();
   return wait(
     db.notifications
       .filter((n) => db.rooms.some((r) => r.id === n.roomId && myMembership(r)) && !(n.actorId && db.blocked.includes(n.actorId)))
@@ -536,6 +619,7 @@ export async function getNotifications(): Promise<(AppNotification & { roomName:
 }
 
 export async function markRead(id: string) {
+  if (REMOTE) return write(() => R.markRead(id));
   const n = db.notifications.find((x) => x.id === id);
   if (n && !n.read) {
     n.read = true;
@@ -544,6 +628,7 @@ export async function markRead(id: string) {
 }
 
 export async function markAllRead() {
+  if (REMOTE) return write(() => R.markAllRead());
   db.notifications.forEach((n) => (n.read = true));
   changed();
 }
@@ -555,6 +640,7 @@ export function useUnreadCount() {
 // ---------- 내 정보 ----------
 
 export async function getMe(): Promise<User & { roomCount: number; ownedCount: number }> {
+  await pull();
   const me = userById(db.ME);
   return wait({
     ...me,
@@ -565,6 +651,7 @@ export async function getMe(): Promise<User & { roomCount: number; ownedCount: n
 
 /** 내 일주일: 보이는 7일(오래된 날 → 오늘) 날마다 내가 올린 사진 중 가장 최근 한 장 */
 export async function getMyWeek(): Promise<{ date: RecordDate; post?: { id: string; photo: string }; count: number }[]> {
+  await pull();
   const dates = [...visibleDates(now())].reverse();
   const mine = db.posts.filter((p) => p.authorId === db.ME && db.rooms.some((r) => r.id === p.roomId && canView(p, r))).sort((a, b) => b.createdAt - a.createdAt);
   return wait(
@@ -576,6 +663,7 @@ export async function getMyWeek(): Promise<{ date: RecordDate; post?: { id: stri
 }
 
 export async function updateProfile(name: string) {
+  if (REMOTE) return write(() => R.updateProfile(name));
   const me = db.users.find((u) => u.id === db.ME)!;
   me.name = name;
   changed();
@@ -584,6 +672,43 @@ export async function updateProfile(name: string) {
 // ---------- 관리자 ----------
 
 export async function getAdmin() {
+  if (REMOTE) {
+    const a = await R.getAdmin();
+    const u = await R.getUsage().catch(() => undefined);
+    // 신고된 사진은 열 때마다 서버에 기록이 남는다(관리자 화면을 여는 것이 곧 열람)
+    const reports = await Promise.all(
+      a.reports.map(async (r) => {
+        const photo = await R.adminReportImageUrl(r.id).catch(() => '');
+        const author: User = { id: r.author_id ?? '', name: r.author ?? '탈퇴한 사람', color: '#8a8f98' };
+        return {
+          id: r.id,
+          postId: r.post_id ?? '',
+          reporterId: '',
+          reason: r.reason,
+          createdAt: Date.parse(r.created_at),
+          status: 'open' as const,
+          post: photo ? ({ id: r.post_id ?? '', roomId: '', authorId: author.id, photo, message: '', createdAt: 0, reactions: [], comments: [] } as Post) : undefined,
+          author,
+          reporter: { id: '', name: r.reporter ?? '탈퇴한 사람', color: '#8a8f98' } as User,
+        };
+      }),
+    );
+    return {
+      usage: {
+        ...mockDb.usage,
+        r2StorageGB: u ? Math.round((u.r2Bytes / 1e9) * 100) / 100 : 0,
+        r2StorageLimitGB: u ? u.r2LimitBytes / 1e9 : 10,
+        // Workers 요청 수·DB 용량은 Cloudflare·Supabase 대시보드에서 본다(무료 API 없음)
+        workersRequestsToday: 0,
+        dbMB: 0,
+        users: a.users,
+        dau: a.active_today,
+        activeRooms: a.active_rooms,
+      },
+      scenario: { ...db.scenario, uploadBlocked: a.settings.upload_blocked, signupLimited: a.settings.signup_limited },
+      reports,
+    };
+  }
   return wait({
     usage: { ...db.usage },
     scenario: { ...db.scenario },
@@ -595,6 +720,7 @@ export async function getAdmin() {
 }
 
 export async function resolveReport(id: string, action: 'keep' | 'remove') {
+  if (REMOTE) return write(() => R.resolveReport(id, action));
   const r = db.reports.find((x) => x.id === id);
   if (!r) return;
   r.status = 'resolved';
@@ -616,8 +742,10 @@ export function useScenario() {
 }
 
 /** 로그인. 기능 구현 단계에서 카카오·Google 로그인(Supabase Auth)으로 바뀐다. 새 가입이 막혀 있으면 새 사람은 못 들어온다 */
-export async function signIn(asNew: boolean): Promise<void> {
+export async function signIn(asNew: boolean, which = 0): Promise<void> {
   guardNetwork();
+  // which: 진짜 서버 개발 모드의 시험 계정 순서(A·B·C)
+  if (REMOTE) return write(() => R.signIn(asNew, which));
   if (asNew && db.scenario.signupLimited) throw new ApiError('지금은 새 가입을 잠시 받지 않고 있어요. 잠시 뒤에 다시 시도해 주세요.');
   db.scenario.signedIn = true;
   changed();
@@ -625,11 +753,26 @@ export async function signIn(asNew: boolean): Promise<void> {
 }
 
 export function signOut() {
+  if (REMOTE) {
+    void R.signOut().then(changed);
+    return;
+  }
   db.scenario.signedIn = false;
   changed();
+}
+
+/** 계정 삭제: 진짜 서버는 Worker가 DB 정리 → 로그인 계정 삭제까지 한다 */
+export async function deleteAccount() {
+  if (REMOTE) return write(() => R.deleteAccount());
+  signOut();
 }
 
 export function setScenario(patch: Partial<DevScenario>) {
   Object.assign(db.scenario, patch);
   changed();
+  // 진짜 서버: 업로드 중지·가입 제한은 관리자 스위치(서버 기록이 남는다). 나머지는 이 기기 화면 시험용
+  if (REMOTE) {
+    if (patch.uploadBlocked !== undefined) void R.setSwitch('upload_blocked', patch.uploadBlocked).then(changed);
+    if (patch.signupLimited !== undefined) void R.setSwitch('signup_limited', patch.signupLimited).then(changed);
+  }
 }

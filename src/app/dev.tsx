@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 
-import { setScenario, useScenario } from '@/data/api';
-import { Choice, Notice, Row, Screen, SectionTitle, T, ToggleRow } from '@/ui/kit';
+import { isRemote, signIn, setScenario, useScenario } from '@/data/api';
+import { Choice, Notice, notify, Row, Screen, SectionTitle, T, ToggleRow } from '@/ui/kit';
 import { current, setDesign, type Mode } from '@/ui/palette';
 import { pushOnce } from '@/lib/nav';
 
@@ -68,6 +68,21 @@ export default function Dev() {
         value={current.mode}
         onChange={(m) => setDesign({ mode: m })}
       />
+
+      {isRemote && (
+        <>
+          <SectionTitle>시험 계정 (진짜 서버)</SectionTitle>
+          <Choice<number>
+            options={[
+              { label: 'A', value: 0 },
+              { label: 'B', value: 1 },
+              { label: 'C', value: 2 },
+            ]}
+            value={-1}
+            onChange={(i) => void signIn(false, i).catch((e: unknown) => notify(e instanceof Error ? e.message : '로그인 실패'))}
+          />
+        </>
+      )}
 
       <SectionTitle>상태 바꿔 보기</SectionTitle>
       <View>

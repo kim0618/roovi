@@ -1,0 +1,21 @@
+# roovi Worker. 배포(wrangler deploy)는 사용자가 시킬 때만.
+name = "roovi-worker"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# 사진 파일. 공개 주소(r2.dev)는 켜지 않는다(04-security 6절)
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "roovi-photos"
+
+# 매시간 5분(UTC). 한국 새벽 4시 5분 = UTC 19:05도 여기에 들어간다
+[triggers]
+crons = ["5 * * * *"]
+
+[vars]
+SUPABASE_URL = ""
+SUPABASE_PUBLISHABLE_KEY = ""
+ALLOWED_ORIGINS = "http://localhost:8095,https://roovi.pages.dev"
+R2_LIMIT_BYTES = "10000000000"
+
+# 비밀 값은 여기에 쓰지 않는다: wrangler secret put SUPABASE_SECRET_KEY / IMG_SIGN_KEY (로컬은 .dev.vars)

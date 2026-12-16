@@ -679,6 +679,34 @@ try {
   await su('delete from public.room_members where room_id = $1 and user_id = $2', [R2a, PV.id]);
   ok('[2차 의견3] 만든 사람이 없는 링크는 미리 보기도 not_found', (await one('anon', 'select public.get_invite($1) as v', [pvTok])).v.status === 'not_found');
 
+  // ---------- Worker 보조 함수 (20261217000000_worker.sql) ----------
+  await setNow(kst(12, 26, 10));
+  const W1 = await newUser('워커하나');
+  const W2 = await newUser('워커둘');
+  const WR = await createRoom(W1, '워커룸');
+  const wres = await one(W1, 'select * from public.reserve_upload($1, $2)', [[WR], '']);
+  ok('[워커] 내 예약이면 저장 경로를 받음', (await one('service', 'select public.upload_reservation($1, $2) as k', [wres.image_id, W1.id])).k === wres.r2_key);
+  ok('[워커] 남의 예약에는 경로를 안 줌', (await one('service', 'select public.upload_reservation($1, $2) as k', [wres.image_id, W2.id])).k === null);
+  await rejects('[워커] 사용자는 예약 확인 함수 실행 불가', () => as(W1, 'select public.upload_reservation($1, $2)', [wres.image_id, W1.id]), /permission denied/);
+  await setNow(kst(12, 26, 10, 11));
+  ok('[워커] 10분 지난 예약은 경로 없음', (await one('service', 'select public.upload_reservation($1, $2) as k', [wres.image_id, W1.id])).k === null);
+  await setNow(kst(12, 26, 10, 20));
+  const wres2 = await one(W1, 'select * from public.reserve_upload($1, $2)', [[WR], '']);
+  await setNow(kst(12, 27, 4, 1));
+  ok('[워커] 새벽 4시를 넘긴 예약은 경로 없음', (await one('service', 'select public.upload_reservation($1, $2) as k', [wres2.image_id, W1.id])).k === null);
+  await setNow(kst(12, 27, 10));
+  const bytesBefore = Number((await one('service', 'select public.storage_bytes() as b')).b);
+  await upload(W1, [WR]);
+  ok('[워커] 저장량에 올린 파일 크기가 더해짐', Number((await one('service', 'select public.storage_bytes() as b')).b) === bytesBefore + 150000);
+  await rejects('[워커] 사용자는 저장량 함수 실행 불가', () => as(W1, 'select public.storage_bytes()'), /permission denied/);
+  ok('[워커] 자동 차단 처음 켜면 true', (await one('service', "select public.worker_set_switch('upload_blocked', 'r2 90%') as v")).v === true);
+  ok('[워커] 이미 켜져 있으면 false(기록 한 번만)', (await one('service', "select public.worker_set_switch('upload_blocked', 'r2 90%') as v")).v === false);
+  ok('[워커] 자동 차단 기록이 남음', (await su("select count(*)::int n from private.admin_log where action = 'auto_switch:upload_blocked=true'")).rows[0].n === 1);
+  await rejects('[워커] 자동 차단 중 업로드 거부', () => as(W1, 'select * from public.reserve_upload($1, $2)', [[WR], '']), /upload_blocked/);
+  await rejects('[워커] 사용자는 자동 스위치 실행 불가', () => as(W1, "select public.worker_set_switch('upload_blocked', 'x')"), /permission denied/);
+  await rejects('[워커] 없는 스위치 이름 거부', () => as('service', "select public.worker_set_switch('nope', 'x')"), /bad_switch/);
+  await su('update private.settings set upload_blocked = false');
+
   // ---------- 계정 삭제 ----------
   await setNow(kst(12, 26, 12));
   const before = await upload(A, [R1], '삭제 전');
