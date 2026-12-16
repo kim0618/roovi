@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 
 import { uploadLockReason } from '@/data/api';
 import { notify } from '@/ui/kit';
+import { clearCameraMark, findRescuedShot, markCameraStart } from '@/lib/cameraRescue';
 import { pushOnce } from '@/lib/nav';
 
 /**
@@ -52,7 +53,14 @@ function openUpload(uri: string, roomId?: string) {
 export async function resumePendingPick() {
   if (Platform.OS !== 'android') return;
   const r = await ImagePicker.getPendingResultAsync().catch(() => null);
-  if (r && 'canceled' in r && !r.canceled && r.assets?.length) openUpload(r.assets[0].uri);
+  if (r && 'canceled' in r && !r.canceled && r.assets?.length) {
+    clearCameraMark();
+    openUpload(r.assets[0].uri);
+    return;
+  }
+  // 시스템이 앱을 강제로 내린 경우는 위 결과가 없다 → 촬영 표시 뒤에 생긴 사진 파일을 찾는다
+  const shot = findRescuedShot();
+  if (shot) openUpload(shot);
 }
 
 export function pickedPhoto(key?: string): string | undefined {
@@ -88,9 +96,10 @@ export async function choosePhoto(camera: boolean, dismiss?: (after?: () => void
   }
   // 웹은 누른 그 자리에서 파일 창을 열어야 하므로 먼저 열고, 메뉴는 그다음 닫는다.
   // 메뉴를 닫는 뒤로 기록 되돌리기가 끝나기 전에 올리기 화면으로 가면 그 이동이 취소되므로 닫힘을 기다린다
+  if (camera && Platform.OS === 'android') markCameraStart();
   const pending = camera ? ImagePicker.launchCameraAsync(opts) : ImagePicker.launchImageLibraryAsync(opts);
   if (dismiss) await new Promise<void>((done) => dismiss(done));
   else closeUploadSheet();
-  const res = await pending;
+  const res = await pending.finally(() => camera && clearCameraMark());
   if (!res.canceled && onPick) onPick(res.assets[0].uri);
 }

@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { getRooms, now, useQuery, useUploadLock, type RoomSummary } from '@/data/api';
@@ -8,6 +9,7 @@ import { formatAgo } from '@/lib/day';
 import { Avatar, Btn, Empty, ErrorBox, PillBtn, Screen, Skeleton, T, theme } from '@/ui/kit';
 import { openUploadSheet } from '@/lib/startUpload';
 import { pushOnce } from '@/lib/nav';
+import { refreshRoomWidget } from '@/widget/update';
 
 /**
  * 홈 = 룸 목록 (12/14, 실제 앱 조사 뒤 다시 정함)
@@ -19,6 +21,10 @@ import { pushOnce } from '@/lib/nav';
  */
 export default function Rooms() {
   const q = useQuery(getRooms);
+  // 룸 목록이 새로 오면 안드로이드 홈 화면 위젯도 같이 바꾼다(웹은 아무 일 없음)
+  useEffect(() => {
+    if (q.data) void refreshRoomWidget();
+  }, [q.data]);
   return (
     <Screen tab="rooms" refresh back={false} brand right={<PillBtn icon="add" label="룸" a11y="룸 만들기" onPress={() => pushOnce('/room/new')} />}>
       {q.loading && <Skeleton kind="rooms" />}
