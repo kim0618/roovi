@@ -724,6 +724,25 @@ try {
   await pool.end();
   await db.stop();
 }
+// ---------- 진짜 Supabase의 safeupdate: API로 들어온 요청은 WHERE 없는 UPDATE·DELETE가 실패한다(함수 안도) ----------
+// 로컬 Postgres에는 그 확장이 없어 마지막 마이그레이션 기준 함수 본문을 글로 검사한다(12/17 admin_set_switch가 진짜 서버에서만 실패)
+{
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const dir = new URL('../../supabase/migrations/', import.meta.url);
+  const bodies = new Map();
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.sql')).sort()) {
+    const src = readFileSync(new URL(f, dir), 'utf8');
+    for (const m of src.matchAll(/create (?:or replace )?function ([\w.]+)\([^]*?\$\$([^]*?)\$\$/gi)) bodies.set(m[1], m[2]);
+  }
+  const bad = [];
+  for (const [fn, body] of bodies) {
+    for (const s of body.matchAll(/(?<!\bdo\s+)\b(update|delete\s+from)\s+(?!set\b)[\w.]+\b[^;]*;/gi)) {
+      if (!/\bwhere\b/i.test(s[0])) bad.push(`${fn}: ${s[0].replace(/\s+/g, ' ').slice(0, 80)}`);
+    }
+  }
+  ok('함수 안 UPDATE·DELETE에 모두 WHERE(진짜 Supabase safeupdate)', bad.length === 0, bad.join(' / '));
+}
+
 console.log(`\n${pass}개 통과, ${fails.length}개 실패`);
 if (fails.length) {
   console.log(fails.join('\n'));

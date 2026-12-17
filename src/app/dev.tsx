@@ -1,3 +1,4 @@
+import { Redirect } from 'expo-router';
 import { View } from 'react-native';
 
 import { isRemote, signIn, setScenario, useScenario } from '@/data/api';
@@ -49,7 +50,13 @@ const SCREENS: [string, string, string][] = [
 ];
 
 /** 개발용: 화면 목록과 상태 전환 */
-export default function Dev() {
+/** 운영 빌드에서는 주소로 직접 들어와도 첫 화면으로 돌려보낸다(공개 웹에 개발용 화면을 두지 않음) */
+export default function DevRoute() {
+  if (!__DEV__) return <Redirect href="/" />;
+  return <Dev />;
+}
+
+function Dev() {
   const sc = useScenario();
   const groups = [...new Set(SCREENS.map((s) => s[0]))];
   return (

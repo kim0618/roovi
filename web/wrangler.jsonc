@@ -1,0 +1,12 @@
+// 웹 베타 배포 설정(Cloudflare Workers 정적 사이트, 예전 Pages 자리). 직접 deploy하지 말고 scripts/deploy-web.sh로
+// (그 스크립트가 시험 계정을 빼고 배포된 Worker 주소로 빌드하고, 배포본 검사·보안 머리글 _headers까지 만든다)
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "roovi",
+  "compatibility_date": "2026-12-10",
+  "assets": {
+    "directory": "../dist-web",
+    // 없는 주소(/room/…, /invite/…)는 index.html로: 앱이 주소를 보고 화면을 고른다
+    "not_found_handling": "single-page-application"
+  }
+}

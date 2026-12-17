@@ -1,3 +1,4 @@
+import { Redirect } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -7,7 +8,13 @@ import { StoryCanvas } from '@/ui/StoryCanvas';
 /** 개발용: STORY 이미지를 사람 수 1~10명, 9:16으로 바꿔 보는 화면 */
 const NAMES = ['나', '소라', '지민', '현우', '서연', '엄마', '아빠', '준호', '하늘', '민지'];
 
-export default function DevStory() {
+/** 운영 빌드에서는 주소로 직접 들어와도 첫 화면으로 돌려보낸다(공개 웹에 개발용 화면을 두지 않음) */
+export default function DevStoryRoute() {
+  if (!__DEV__) return <Redirect href="/" />;
+  return <DevStory />;
+}
+
+function DevStory() {
   const [n, setN] = useState(4);
   const entries = NAMES.slice(0, n).map((name, i) => ({ id: String(i), name, photo: `https://picsum.photos/seed/roovi-p${i + 8}/600/750` }));
   return (

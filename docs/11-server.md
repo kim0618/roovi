@@ -39,14 +39,45 @@ DB 설계와 보안 시험은 [09-db.md](09-db.md), 원칙은 [04-security.md](0
 - Worker: 타입 검사, 단위 시험 16개(형식 판별, 진짜 사진에 GPS를 끼워 넣은 EXIF(II·MM)·XMP·WebP EXIF 거부, 회전 정보만 있는 EXIF 통과, 깨진 구조는 거부 쪽, 서명 위조·기한 늘리기·다른 사람 거부), `wrangler deploy --dry-run` 번들 50KB
 - DB: 새 함수 시험 13개 추가해 **231개 통과**(남의 예약에 경로 안 줌, 10분·새벽 4시 지난 예약, 저장량 합계, 자동 차단 한 번만 기록, 사용자는 실행 불가)
 
-## 계정을 만든 뒤 할 일 (순서)
+## 진짜 서버 연결 (12/17)
 
-1. Supabase 개발용 프로젝트(서울 지역): 마이그레이션 2개 입히기, API 노출 스키마에 `private`가 없는지 확인
-2. `.env`(앱): `.env.example` 복사해 URL·공개 키·Worker 주소. **서비스 키는 `worker/.dev.vars`에만**(대화에 붙이지 않음)
-3. `SUPABASE_URL=… SUPABASE_SECRET_KEY=… node scripts/dev-users.mjs` → 나온 줄을 `.env`에
-4. Worker 로컬: `cd worker && npm i && npx wrangler dev`(R2는 로컬 흉내 저장소). `/dev` 화면 "시험 계정" A·B로 두 사람 시나리오(03-phase0 A-1)
-5. 같은 보안 시험을 실제 Supabase에서 다시(09-db "알고 있는 한계")
-6. 진짜 서버에서 먼저 볼 것: PostgREST가 함수 결과를 주는 모양(`complete_upload`처럼 여러 값을 돌려주는 함수), STORY 대표 사진 바꾸기(upsert와 열 권한), 새 비밀 키(`sb_secret_`) 헤더 방식, 토큰 검증(JWKS 또는 예전 JWT 비밀), 사진 다시 저장 뒤 실제 크기·화질
+- Supabase 개발용 프로젝트 `roovi-dev`(조직 roovi, 무료, 서울 ap-northeast-2, 주소 `https://bxuwwamxxynsngdpsgdp.supabase.co`). 윈도우 크롬 자동화로 만들었다(사용자 GitHub 로그인)
+- 비밀 값 위치(전부 저장소 제외): 서비스 키·사진 서명 키 `worker/.dev.vars`, DB 접속 주소(비밀번호 포함, Session pooler) `supabase/.env.db.local`. 공개 값은 `.env`(앱)와 `worker/wrangler.toml` `[vars]`
+- 마이그레이션: `DB_TOOLS=~/tools/roovi-db node scripts/db/apply-remote.mjs`(안 입힌 것만, 기록은 Supabase CLI와 같은 `supabase_migrations.schema_migrations`). 2개 입힘
+- 시험 계정 A·B·C: `scripts/dev-users.mjs`로 만들어 `.env`의 `EXPO_PUBLIC_DEV_LOGINS`에. 앱 `/dev` 화면 "시험 계정 (진짜 서버)"
+- Worker 로컬: `cd worker && npx --yes wrangler@4 dev --port 8787 --ip 127.0.0.1`. 정기 정리 수동 실행은 `curl -X POST "http://127.0.0.1:8787/cdn-cgi/local/explorer/api/local/scheduled?worker=<wrangler.toml name>" -d '{"cron":"5 * * * *"}'`
+- 앱은 `.env`가 있으면 진짜 서버로 돈다. 가짜 데이터로 돌리려면 `.env`를 잠시 다른 이름으로(웹 시험 walk2 등은 가짜 데이터 기준)
+
+### 진짜 서버에서 확인한 것 (12/17)
+
+- 익명(공개 키만)으로: `private` 스키마 406(노출 스키마는 public·graphql_public뿐), posts·profiles 표 401, get_me·run_maintenance 함수 401, GraphQL 꺼져 있음
+- 두 사람 흐름 `node scripts/e2e/remote-flow.mjs <정상 JPEG> <GPS JPEG>` **18개 통과**: get_me 모양, create_room(id 문자열), create_invite(setof → 배열), 초대 참여, get_upload_state(객체), Worker 올리기(토큰은 JWKS로 검증, JWT 비밀 없이), GPS 사진 422 `has_location`, 같은 룸 사람만 게시물 보임, 서명 주소로 사진 받기, 남은 서명받아도 404, 주소의 보는 사람 바꿔치기 거부, STORY 대표 사진 upsert(처음·갱신), 토큰 없음 401, 허용 안 된 Origin 403, 관리자 아님 403, 룸 지우기
+- 앱 화면(웹): 시험 계정 A로 룸 목록·룸 피드에 진짜 사진이 뜸(콘솔 오류 0). 올리기 화면에서 3024×4032·1.2MB 사진을 올리면 앱이 다시 저장해 **129KB**로 들어감
+- 정기 정리: 지운 룸의 사진이 한 번 실행에 posted → purge → R2 삭제 → purged
+- 관리자·자동 차단·계정 삭제 `DB_TOOLS=~/tools/roovi-db node scripts/e2e/remote-admin.mjs <정상 JPEG>` **27개 통과**(Worker 두 개: 8787 보통, 8788은 `--inspector-port 9230 --var R2_LIMIT_BYTES:200000`): 사진 받기 CORS 머리글(하루치 ZIP·STORY 저장용 fetch), 신고 → admin_overview·신고 사진 열람(기록 남음)·남은 403 → 내리기 뒤 작성자도 안 보이고 기존 서명 주소 404, 관리자 사용량, 90% 넘으면 Worker 503·DB 스위치 켜짐·앱 막힘 표시·자리 잡기 거부, 정기 정리가 80% 넘어 가입·초대 제한 켬(자동 조치 기록), 관리자가 스위치 끔, 일회용 계정 삭제 → 로그인 계정 404·프로필·게시물 없음·묘비, 남은 토큰으로 다시 가입 거부(`account_deleted`). 시험 계정 A는 개발 DB에서 관리자(`private.admins`)
+- 앱 관리자 화면(웹, 계정 A): 가입자·활성·신고·스위치가 진짜 값으로 뜸, 콘솔 오류 0
+- **진짜 서버에서만 난 결함 1건(고침)**: Supabase는 API로 들어온 요청에서 WHERE 없는 UPDATE·DELETE를 막는다(safeupdate, 함수 안도). `admin_set_switch`가 한 줄 설정 표를 WHERE 없이 고쳐 "UPDATE requires a WHERE clause"로 실패 → `20261217010000_safeupdate.sql`로 `where id` 추가, 진짜 DB에 입힘. 로컬 DB에는 그 확장이 없어 `scripts/db/test.mjs`에 함수 본문 글 검사를 넣음(고치기 전 상태로 잡는 것 확인, **232개 통과**)
+- 로컬 Worker 정기 정리 수동 실행은 그 Worker 주소의 `/cdn-cgi/local/scheduled`(이름으로 부르는 explorer 경로는 같은 이름의 다른 Worker로 갈 수 있다)
+
+### 아직 진짜 서버에서 안 본 것
+
+- DB 보안 시험 231개는 로컬 Postgres(Supabase 흉내)에서만 돈다. 진짜 DB에 그대로 돌리면 시험 데이터가 섞이므로, 필요하면 시험 전용 프로젝트를 따로 만들어 돌린다
+- 하루치 ZIP·STORY 저장을 앱 화면에서 눌러 보기(서버 쪽 CORS는 확인), 안드로이드 앱에서 진짜 서버(다시 빌드 필요, expo-secure-store)
+- PostgREST 최대 행 수(Supabase 기본 1000): 앱은 게시물을 한 번에 3000개까지 받게 써 뒀는데 서버가 1000에서 말없이 자를 수 있다. 베타 규모(룸 10·10명·하루 10장이면 7일 최대 7000)에 닿기 전에 나눠 받기나 설정 확인
+- Auth 설정(사이트 주소·메일 템플릿·가입 허용 방식)은 소셜 로그인 붙일 때
+
+## Cloudflare 배포 (12/17 완료)
+
+- 주소: 웹 **https://roovi.tjd6189.workers.dev**, Worker **https://roovi-worker.tjd6189.workers.dev**(정기 정리 크론 매시 5분). 사진 저장소 R2 `roovi-photos`(APAC). 사용자가 대시보드에서 R2를 켬(무료 범위, 결제 수단 등록은 사용자가 직접)
+- wrangler는 사용자 계정에 OAuth 로그인돼 있다. Worker 비밀 값 `SUPABASE_SECRET_KEY`·`IMG_SIGN_KEY`는 `wrangler secret bulk`로 넣음(서명 키는 로컬과 다른 운영용 새 값, 어디에도 적어 두지 않음. 바꾸면 이미 나간 사진 주소만 무효)
+- Worker 배포: `cd worker && npx --yes wrangler@4 deploy`. `ALLOWED_ORIGINS`는 `http://localhost:8095,https://roovi.tjd6189.workers.dev`
+- 웹 배포: `WORKER_URL=https://roovi-worker.tjd6189.workers.dev scripts/deploy-web.sh`(설정 `web/wrangler.jsonc`, Workers 정적 사이트 + 없는 주소는 index.html). 스크립트가 시험 계정을 빼고 빌드(`dist-web/`), 배포본에 시험 계정·실제 비밀 키·DB 주소·로컬 Worker 주소가 있으면 멈추고, `_headers`로 HSTS·CSP·nosniff·no-referrer·frame-ancestors none. `--dry`는 빌드·검사만
+- **주의: `wrangler pages ...`를 앱 루트에서 부르지 말 것.** 12/17 `pages project create`가 Pages 대신 Workers로 넘어가 자동 설정을 돌리며 `.env` 그대로 웹을 빌드해 올리고 `package.json`·`wrangler.jsonc`를 바꿨다(되돌림). 확인 결과 시험 계정·비밀 키는 안 들어갔고 로컬 Worker 주소만 들어갔으며, 곧바로 스크립트 배포본으로 덮었다
+- 새 버전을 올린 뒤 가장자리 캐시가 옛 첫 화면을 몇십 초 더 준다
+- 배포 전 확인(12/17): 배포본을 `_headers`를 적용해 로컬에서 띄우고 화면 시험 → 처음엔 **올리기가 CSP에 막힘**(앱이 줄인 사진을 `blob:` 주소로 fetch) → connect-src에 blob: 추가. **`/dev` 개발용 화면이 운영 빌드에서도 열림** → `dev.tsx`·`dev-story.tsx`가 운영 빌드에서는 첫 화면으로 돌려보냄
+- 배포 뒤 확인(12/17): `WORKER_URL=https://roovi-worker.tjd6189.workers.dev node scripts/e2e/remote-flow.mjs …` **18개 통과**. 배포된 웹: 보안 머리글 붙음, `/room/…` 같은 주소 200, 세션을 넣어 로그인 전 화면·/dev 차단·룸·올리기(200)·새 사진 표시, 콘솔 오류 0. 12/17 이전 로컬 Worker로 올린 시험 사진은 로컬 저장소에만 있어 배포 환경에서는 빈 카드로 보인다(7일 뒤 사라짐)
+- 운영 빌드에는 시험 계정 로그인이 없고 소셜 로그인은 아직이라, 배포된 웹에서는 로그인 전 화면까지만 쓸 수 있다
+- 아직: 배포된 Worker의 매시 정리 크론이 실제로 도는지(대시보드 Workers → roovi-worker → 로그), Cloudflare 예산 알림(R2 화면 "Add Budget Alert")
 
 ## 아직 안 한 것
 

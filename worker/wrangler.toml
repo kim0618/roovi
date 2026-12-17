@@ -13,9 +13,9 @@ bucket_name = "roovi-photos"
 crons = ["5 * * * *"]
 
 [vars]
-SUPABASE_URL = ""
-SUPABASE_PUBLISHABLE_KEY = ""
-ALLOWED_ORIGINS = "http://localhost:8095,https://roovi.pages.dev"
+SUPABASE_URL = "https://bxuwwamxxynsngdpsgdp.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_TLROckWHqJ11pbpUsorA0w_N5lcc0Nf"
+ALLOWED_ORIGINS = "http://localhost:8095,https://roovi.tjd6189.workers.dev"
 R2_LIMIT_BYTES = "10000000000"
 
 # 비밀 값은 여기에 쓰지 않는다: wrangler secret put SUPABASE_SECRET_KEY / IMG_SIGN_KEY (로컬은 .dev.vars)
