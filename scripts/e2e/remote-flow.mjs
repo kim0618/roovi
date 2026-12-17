@@ -41,7 +41,7 @@ ok(st.data && 'used' in (Array.isArray(st.data) ? st.data[0] : st.data), 'get_up
 
 async function upload(u, file, msg) {
   const r = await u.sb.rpc('reserve_upload', { p_rooms: [room.data], p_message: msg });
-  if (r.error) return { err: r.error.message };
+  if (r.error) return { status: 0, body: r.error.message };
   const id = r.data[0].image_id;
   const res = await u.w(`/upload?image=${id}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: readFileSync(file) });
   return { status: res.status, body: await res.text(), id };

@@ -1,0 +1,10 @@
+# roovis-api.pages.dev: 앱이 부르는 서버 주소. 받은 요청을 그대로 roovi-worker로 넘기기만 한다(서비스 연결).
+# Worker의 workers.dev 주소(계정 이름이 붙음)는 꺼 두고 이 주소만 쓴다. 정리 크론은 Worker가 그대로 돈다.
+# 배포: cd api-proxy && npx --yes wrangler@4 pages deploy
+name = "roovis-api"
+pages_build_output_dir = "./public"
+compatibility_date = "2026-12-10"
+
+[[services]]
+binding = "WORKER"
+service = "roovi-worker"

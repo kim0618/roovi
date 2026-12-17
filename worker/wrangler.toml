@@ -1,6 +1,9 @@
 # roovi Worker. 배포(wrangler deploy)는 사용자가 시킬 때만.
 name = "roovi-worker"
 main = "src/index.ts"
+# 바깥 주소(workers.dev, 계정 이름이 붙음)는 끈다. 앱은 roovis-api.pages.dev(api-proxy/)를 거쳐 서비스 연결로 들어온다
+workers_dev = false
+preview_urls = false
 compatibility_date = "2026-12-01"
 
 # 사진 파일. 공개 주소(r2.dev)는 켜지 않는다(04-security 6절)
@@ -15,7 +18,7 @@ crons = ["5 * * * *"]
 [vars]
 SUPABASE_URL = "https://bxuwwamxxynsngdpsgdp.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_TLROckWHqJ11pbpUsorA0w_N5lcc0Nf"
-ALLOWED_ORIGINS = "http://localhost:8095,https://roovi.tjd6189.workers.dev"
+ALLOWED_ORIGINS = "http://localhost:8095,https://roovis.pages.dev"
 R2_LIMIT_BYTES = "10000000000"
 
 # 비밀 값은 여기에 쓰지 않는다: wrangler secret put SUPABASE_SECRET_KEY / IMG_SIGN_KEY (로컬은 .dev.vars)

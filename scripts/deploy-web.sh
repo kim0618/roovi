@@ -1,6 +1,6 @@
 #!/bin/bash
-# 웹 베타를 Cloudflare(Workers 정적 사이트 roovi, web/wrangler.jsonc)에 올린다. 주소 https://roovi.tjd6189.workers.dev 사용자가 배포를 시킬 때만 실행한다.
-# 사용: WORKER_URL=https://roovi-worker.<계정>.workers.dev scripts/deploy-web.sh [--dry]
+# 웹 베타를 Cloudflare Pages(프로젝트 roovis)에 올린다. 주소 https://roovis.pages.dev 사용자가 배포를 시킬 때만 실행한다.
+# 사용: WORKER_URL=https://roovis-api.pages.dev scripts/deploy-web.sh [--dry]
 #   --dry: 빌드와 검사까지만(올리지 않음)
 # .env의 Supabase 주소·공개 키를 쓰고, Worker 주소는 배포된 주소로 바꾸고, 개발용 시험 계정은 비운다.
 set -euo pipefail
@@ -10,6 +10,17 @@ SB_URL=$(grep '^EXPO_PUBLIC_SUPABASE_URL=' .env | cut -d= -f2-)
 OUT=dist-web
 rm -rf "$OUT"
 EXPO_PUBLIC_WORKER_URL="$WORKER_URL" EXPO_PUBLIC_DEV_LOGINS= npx expo export -p web --output-dir "$OUT" >/dev/null
+
+# Pages는 node_modules라는 이름의 폴더를 올리지 않는다(12/17: 글꼴 3개가 빠져 그 주소로 index.html이 나감).
+# Expo가 글꼴·아이콘을 assets/node_modules/에 두므로 폴더 이름과 앱 안의 경로를 assets/vendor/로 바꾼다
+if [ -d "$OUT/assets/node_modules" ]; then
+  mv "$OUT/assets/node_modules" "$OUT/assets/vendor"
+  grep -rlF '/assets/node_modules/' "$OUT" | xargs -r sed -i 's#/assets/node_modules/#/assets/vendor/#g'
+fi
+if find "$OUT" -path '*node_modules*' | grep -q . || grep -rqF 'assets/node_modules/' "$OUT"; then
+  echo 'node_modules 경로가 남아 있습니다(Pages가 안 올림). 멈춥니다.' >&2
+  exit 1
+fi
 
 # 배포본 검사: 시험 계정·비밀 값·로컬 주소가 들어가면 멈춘다
 if grep -rqE 'roovi\.test|sb_secret_[A-Za-z0-9]|postgres(ql)?://|localhost:87[0-9][0-9]' "$OUT"; then
@@ -32,4 +43,15 @@ cat > "$OUT/_headers" <<EOF
 EOF
 
 if [ "${1:-}" = "--dry" ]; then echo "빌드·검사 끝: $OUT"; exit 0; fi
-npx --yes wrangler@4 deploy -c web/wrangler.jsonc
+# 배포본 폴더 안에서 부른다(앱 루트에서 부르면 wrangler가 자동 설정으로 직접 빌드해 올릴 수 있다, 12/17)
+(cd "$OUT" && npx --yes wrangler@4 pages deploy . --project-name roovis --branch main --commit-dirty=true)
+
+# 배포 뒤 확인: 모든 글꼴이 글꼴로 나오는지(없는 파일은 index.html로 대신 나와 200이 되므로 종류로 본다)
+sleep 5
+bad=0
+for f in $(cd "$OUT" && find . -name '*.ttf' | sed 's#^\.##'); do
+  t=$(curl -s -o /dev/null -w '%{content_type}' "https://roovis.pages.dev$f")
+  case "$t" in text/html*) echo "글꼴이 안 나옴: $f" >&2; bad=1;; esac
+done
+[ "$bad" = 0 ] && echo '배포 확인: 글꼴 모두 나옴'
+exit $bad

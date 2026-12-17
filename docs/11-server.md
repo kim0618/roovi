@@ -68,16 +68,23 @@ DB 설계와 보안 시험은 [09-db.md](09-db.md), 원칙은 [04-security.md](0
 
 ## Cloudflare 배포 (12/17 완료)
 
-- 주소: 웹 **https://roovi.tjd6189.workers.dev**, Worker **https://roovi-worker.tjd6189.workers.dev**(정기 정리 크론 매시 5분). 사진 저장소 R2 `roovi-photos`(APAC). 사용자가 대시보드에서 R2를 켬(무료 범위, 결제 수단 등록은 사용자가 직접)
+- 주소(계정 이름 tjd6189가 안 붙게 전부 pages.dev): 웹 **https://roovis.pages.dev**(Pages 프로젝트 roovis), 서버 **https://roovis-api.pages.dev**(Pages 프로젝트 roovis-api, `api-proxy/`). `roovi.pages.dev`는 남(러시아 대여 앱 "Roovi")이 쓰고 있어 roovis로 함(사용자 결정)
+- 서버 구조: roovis-api는 받은 요청을 서비스 연결로 `roovi-worker`에 그대로 넘기기만 한다(`api-proxy/functions/[[path]].js`). Worker는 `workers_dev = false`·`preview_urls = false`로 바깥 주소를 껐다. 정리 크론(매시 5분)은 Worker가 그대로 돈다. 사진 주소는 Worker가 요청 주소로 만들므로 roovis-api 주소가 된다
+- 사진 저장소 R2 `roovi-photos`(APAC). 사용자가 대시보드에서 R2를 켬(무료 범위, 결제 수단 등록은 사용자가 직접)
 - wrangler는 사용자 계정에 OAuth 로그인돼 있다. Worker 비밀 값 `SUPABASE_SECRET_KEY`·`IMG_SIGN_KEY`는 `wrangler secret bulk`로 넣음(서명 키는 로컬과 다른 운영용 새 값, 어디에도 적어 두지 않음. 바꾸면 이미 나간 사진 주소만 무효)
-- Worker 배포: `cd worker && npx --yes wrangler@4 deploy`. `ALLOWED_ORIGINS`는 `http://localhost:8095,https://roovi.tjd6189.workers.dev`
-- 웹 배포: `WORKER_URL=https://roovi-worker.tjd6189.workers.dev scripts/deploy-web.sh`(설정 `web/wrangler.jsonc`, Workers 정적 사이트 + 없는 주소는 index.html). 스크립트가 시험 계정을 빼고 빌드(`dist-web/`), 배포본에 시험 계정·실제 비밀 키·DB 주소·로컬 Worker 주소가 있으면 멈추고, `_headers`로 HSTS·CSP·nosniff·no-referrer·frame-ancestors none. `--dry`는 빌드·검사만
-- **주의: `wrangler pages ...`를 앱 루트에서 부르지 말 것.** 12/17 `pages project create`가 Pages 대신 Workers로 넘어가 자동 설정을 돌리며 `.env` 그대로 웹을 빌드해 올리고 `package.json`·`wrangler.jsonc`를 바꿨다(되돌림). 확인 결과 시험 계정·비밀 키는 안 들어갔고 로컬 Worker 주소만 들어갔으며, 곧바로 스크립트 배포본으로 덮었다
-- 새 버전을 올린 뒤 가장자리 캐시가 옛 첫 화면을 몇십 초 더 준다
+- 배포 명령
+  - Worker: `cd worker && npx --yes wrangler@4 deploy`. `ALLOWED_ORIGINS`는 `http://localhost:8095,https://roovis.pages.dev`
+  - 서버 창구: `cd api-proxy && npx --yes wrangler@4 pages deploy --branch main --commit-dirty=true`
+  - 웹: `WORKER_URL=https://roovis-api.pages.dev scripts/deploy-web.sh`. 시험 계정을 빼고 빌드(`dist-web/`), 배포본에 시험 계정·실제 비밀 키·DB 주소·로컬 Worker 주소가 있으면 멈추고, `_headers`로 HSTS·CSP·nosniff·no-referrer·frame-ancestors none. 배포 뒤 글꼴이 진짜 글꼴로 나오는지 검사. `--dry`는 빌드·검사만
+- **함정 1: Pages는 `node_modules`라는 폴더를 올리지 않는다.** Expo 웹 빌드가 글꼴(Fraunces·나눔손글씨·Ionicons)을 `assets/node_modules/`에 둬서 처음 배포 때 글꼴 주소로 index.html이 나가고 앱에서 NetworkError 5건 → 스크립트가 `assets/vendor/`로 옮기고 앱 안 경로도 바꾼다
+- **함정 2: 지금 wrangler는 `pages project create`·`pages deploy`를 Workers로 넘기려 한다.** 12/17 앱 루트에서 `pages project create`를 불렀더니 자동 설정이 `.env` 그대로 웹을 빌드해 `roovi.tjd6189.workers.dev`에 올리고 `package.json`·`wrangler.jsonc`를 바꿨다(되돌림, 시험 계정·비밀 키는 안 들어간 것 확인, 그 Worker는 지움). 새 Pages 프로젝트는 빈 폴더에서 `--force`로 한 번만 만들고, 배포는 배포본 폴더 안에서 부른다
+- 새 버전을 올린 뒤 가장자리 캐시가 옛 첫 화면을 몇십 초 더 줄 수 있다
 - 배포 전 확인(12/17): 배포본을 `_headers`를 적용해 로컬에서 띄우고 화면 시험 → 처음엔 **올리기가 CSP에 막힘**(앱이 줄인 사진을 `blob:` 주소로 fetch) → connect-src에 blob: 추가. **`/dev` 개발용 화면이 운영 빌드에서도 열림** → `dev.tsx`·`dev-story.tsx`가 운영 빌드에서는 첫 화면으로 돌려보냄
-- 배포 뒤 확인(12/17): `WORKER_URL=https://roovi-worker.tjd6189.workers.dev node scripts/e2e/remote-flow.mjs …` **18개 통과**. 배포된 웹: 보안 머리글 붙음, `/room/…` 같은 주소 200, 세션을 넣어 로그인 전 화면·/dev 차단·룸·올리기(200)·새 사진 표시, 콘솔 오류 0. 12/17 이전 로컬 Worker로 올린 시험 사진은 로컬 저장소에만 있어 배포 환경에서는 빈 카드로 보인다(7일 뒤 사라짐)
+- 배포 뒤 확인(12/17): `WORKER_URL=https://roovis-api.pages.dev node scripts/e2e/remote-flow.mjs …` **18개 통과**(Worker 바깥 주소 끄기 전). 끈 뒤 옛 주소 둘 다 404, roovis-api 경유 401(토큰 없음)·화면 시험(B로 올리기 200·사진 4장·오류 0). 시험 계정 A는 12/17 하루 10장을 시험으로 다 써서(지운 룸 사진도 센다, 설계대로) 그날 remote-flow는 다시 못 돈다
+- 배포된 Worker의 매시 정리 크론 확인(12/17): 11:30 시험에서 지운 룸의 사진이 12:05에 purge → R2 삭제 → purged(DB `images.purge_after`로 확인, 로컬 wrangler dev는 크론이 스스로 돌지 않으므로 배포본이 돌린 것). `wrangler tail --format json`을 grep으로 거르는 방식은 한 시간 동안 아무것도 못 잡았다(여러 줄 JSON), 확인은 DB로
+- 12/17 이전 로컬 Worker로 올린 시험 게시물 3개는 실제 R2에 파일이 없어 개발 DB에서 지움(deleted_by admin)
 - 운영 빌드에는 시험 계정 로그인이 없고 소셜 로그인은 아직이라, 배포된 웹에서는 로그인 전 화면까지만 쓸 수 있다
-- 아직: 배포된 Worker의 매시 정리 크론이 실제로 도는지(대시보드 Workers → roovi-worker → 로그), Cloudflare 예산 알림(R2 화면 "Add Budget Alert")
+- 아직: Cloudflare 예산 알림(R2 화면 "Add Budget Alert", 사용자)
 
 ## 아직 안 한 것
 
