@@ -2,11 +2,15 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import type { ComponentProps } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import { getMe, getMyWeek, signOut, useQuery } from '@/data/api';
-import { Avatar, Loading, Screen, theme } from '@/ui/kit';
+import { Avatar, confirmAsk, Loading, notify, Screen, theme } from '@/ui/kit';
+import { siteUrl } from '@/lib/site';
 import { pushOnce } from '@/lib/nav';
+import { openUploadSheet } from '@/lib/startUpload';
+import { useInstallWay } from '@/lib/install';
+import { openInstallGuide } from '@/ui/InstallGuide';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
 
@@ -15,9 +19,33 @@ type Icon = ComponentProps<typeof Ionicons>['name'];
  * - 위: 얼굴·이름, 그 아래 "나의 일주일" 7칸(오래된 날 → 오늘). 그날 올린 사진이 있으면 그 사진, 없으면 빈 칸. 누르면 그 사진
  * - 설정은 둥근 묶음 두 개(계정 / 안내), 줄마다 선 아이콘. 로그아웃·계정 삭제는 맨 아래 글자 줄
  */
+/**
+ * roovi 알려주기 (12/21): 룸이 아니라 roovi 주소만 보낸다. 받은 사람은 자기 모임 룸을 새로 만든다(다른 모임으로 퍼지는 길)
+ * 휴대폰은 공유 창(카톡 등), 공유 창이 없는 PC 웹은 주소 복사
+ */
+async function shareRoovi() {
+  const url = siteUrl();
+  const text = '우리끼리 일주일만 남는 사진방, roovi';
+  if (Platform.OS !== 'web') {
+    await Share.share({ message: `${text}\n${url}` }).catch(() => {});
+    return;
+  }
+  if (navigator.share) {
+    await navigator.share({ text, url }).catch(() => {});
+    return;
+  }
+  const copied = await navigator.clipboard?.writeText(url).then(
+    () => true,
+    () => false,
+  );
+  notify(copied ? '주소를 복사했어요' : '복사하지 못했어요. 다시 눌러 주세요');
+}
+
 export default function Me() {
   const q = useQuery(getMe);
   const week = useQuery(getMyWeek);
+  // 웹에서 아직 홈 화면에 추가하지 않았으면(휴대폰) "홈 화면에 추가" 줄
+  const way = useInstallWay();
   if (!q.data) return <Screen back={false} title="나">{<Loading />}</Screen>;
   const me = q.data;
   return (
@@ -37,10 +65,18 @@ export default function Me() {
           {week.data?.map((d, i) => {
             const today = i === week.data!.length - 1;
             const day = Number(d.date.slice(8));
+            // 오늘 칸이 비어 있으면 작은 + : 누르면 사진 올리기(12/21)
+            const addToday = today && !d.post;
             return (
-              <Pressable key={d.date} disabled={!d.post} onPress={() => d.post && pushOnce(`/post/${d.post.id}`)} accessibilityLabel={`${day}일 ${d.count ? `사진 ${d.count}장` : '사진 없음'}`} style={{ flex: 1, gap: 5, alignItems: 'center' }}>
-                <View style={[st.cell, today && { borderColor: theme.primaryText, borderWidth: 1.5 }]}>
+              <Pressable
+                key={d.date}
+                disabled={!d.post && !addToday}
+                onPress={() => (d.post ? pushOnce(`/post/${d.post.id}`) : openUploadSheet())}
+                accessibilityLabel={addToday ? '오늘 사진 올리기' : `${day}일 ${d.count ? `사진 ${d.count}장` : '사진 없음'}`}
+                style={{ flex: 1, gap: 5, alignItems: 'center' }}>
+                <View style={[st.cell, today && { borderColor: theme.primaryText, borderWidth: 1.5 }, addToday && { alignItems: 'center', justifyContent: 'center' }]}>
                   {d.post && <Image source={{ uri: d.post.photo }} style={StyleSheet.absoluteFill} contentFit="cover" />}
+                  {addToday && <Ionicons name="add" size={16} color={theme.primaryText} />}
                   {d.count > 1 && (
                     <View style={st.more}>
                       <Text style={st.moreText}>{d.count}</Text>
@@ -59,6 +95,8 @@ export default function Me() {
           { icon: 'person-outline', label: '프로필 수정', to: '/settings/profile' },
           { icon: 'notifications-outline', label: '알림 설정', to: '/settings/notifications' },
           { icon: 'remove-circle-outline', label: '차단한 사람', to: '/settings/blocked' },
+          ...(way !== 'installed' && way !== 'none' ? [{ icon: 'add-circle-outline' as Icon, label: '홈 화면에 추가', onPress: () => openInstallGuide(way) }] : []),
+          { icon: 'share-social-outline', label: 'roovi 알려주기', onPress: shareRoovi },
         ]}
       />
       <Group
@@ -70,10 +108,16 @@ export default function Me() {
 
       <View style={{ gap: 2, marginTop: 4 }}>
         <Pressable
-          onPress={() => {
-            signOut();
-            router.replace('/');
-          }}
+          onPress={() =>
+            confirmAsk(
+              '로그아웃할까요?',
+              () => {
+                signOut();
+                router.replace('/');
+              },
+              '로그아웃',
+            )
+          }
           accessibilityRole="button"
           style={st.plain}>
           <Text style={st.plainText}>로그아웃</Text>
@@ -81,19 +125,16 @@ export default function Me() {
         <Pressable onPress={() => pushOnce('/settings/delete-account')} accessibilityRole="button" style={st.plain}>
           <Text style={[st.plainText, { color: theme.danger }]}>계정 삭제</Text>
         </Pressable>
-        <Pressable onPress={() => pushOnce('/admin')} accessibilityRole="button" style={st.plain}>
-          <Text style={[st.plainText, { color: theme.faint, fontSize: 13 }]}>관리자 화면 (운영자만)</Text>
-        </Pressable>
       </View>
     </Screen>
   );
 }
 
-function Group({ items }: { items: { icon: Icon; label: string; to: string }[] }) {
+function Group({ items }: { items: { icon: Icon; label: string; to?: string; onPress?: () => void }[] }) {
   return (
     <View style={st.group}>
       {items.map((it, i) => (
-        <Pressable key={it.to} onPress={() => pushOnce(it.to as never)} accessibilityRole="button" style={({ pressed }) => [st.item, i > 0 && st.itemLine, pressed && { opacity: 0.6 }]}>
+        <Pressable key={it.label} onPress={() => (it.onPress ? it.onPress() : pushOnce(it.to as never))} accessibilityRole="button" style={({ pressed }) => [st.item, i > 0 && st.itemLine, pressed && { opacity: 0.6 }]}>
           <Ionicons name={it.icon} size={19} color={theme.text} />
           <Text style={st.itemText}>{it.label}</Text>
           <Ionicons name="chevron-forward" size={16} color={theme.faint} />

@@ -427,9 +427,16 @@ export function Choice<V extends string | number>({ options, value, onChange }: 
 // ---------- 사람·사진 ----------
 
 export function Avatar({ user, size = 36, ring }: { user: User; size?: number; ring?: 'filled' | 'empty' }) {
+  // 프로필 사진이 있으면 사진, 없거나 못 불러오면(권한이 없어진 사람 등) 색 + 첫 글자
+  const [broken, setBroken] = useState<string>();
+  const photo = user.photo && user.photo !== broken ? user.photo : undefined;
   const inner = (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: user.color, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: '#fff', fontWeight: '700', fontSize: size * 0.4 }}>{user.name.slice(0, 1)}</Text>
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: user.color, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      {photo ? (
+        <Image source={{ uri: photo }} style={{ width: size, height: size }} contentFit="cover" transition={120} onError={() => setBroken(photo)} accessibilityIgnoresInvertColors />
+      ) : (
+        <Text style={{ color: '#fff', fontWeight: '700', fontSize: size * 0.4 }}>{user.name.slice(0, 1)}</Text>
+      )}
     </View>
   );
   if (!ring) return inner;

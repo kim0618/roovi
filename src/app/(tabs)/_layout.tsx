@@ -1,10 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { TabList, TabSlot, Tabs, TabTrigger, type TabTriggerSlotProps } from 'expo-router/ui';
-import { type ComponentProps } from 'react';
+import { type ComponentProps, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View, type PressableProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useUnreadCount, useUploadLock } from '@/data/api';
+import { savePushSubscription, useUnreadCount, useUploadLock } from '@/data/api';
+import { syncPush } from '@/lib/push';
 import { theme } from '@/ui/kit';
 import { openUploadSheet } from '@/lib/startUpload';
 import { emitTabTop } from '@/ui/pull';
@@ -16,6 +17,10 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const unread = useUnreadCount();
   const locked = !!useUploadLock();
+  // 이 기기에서 폰 알림을 켜 둔 적이 있으면 로그인한 계정으로 다시 맞춘다(12/18 웹 푸시)
+  useEffect(() => {
+    void syncPush(savePushSubscription);
+  }, []);
   return (
     <Tabs>
       <TabSlot style={{ flex: 1 }} />

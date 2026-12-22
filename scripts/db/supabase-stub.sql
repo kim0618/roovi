@@ -16,7 +16,16 @@ create schema auth;
 create table auth.users (
   id uuid primary key,
   email text,
+  raw_app_meta_data jsonb not null default '{}',
+  last_sign_in_at timestamptz,
   created_at timestamptz not null default now()
+);
+-- 로그인 회사별 계정(구글 sub·카카오 회원번호). 로그인 계정이 지워지면 같이 지워진다
+create table auth.identities (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  provider text not null,
+  provider_id text not null
 );
 -- Supabase와 같은 방식: 요청 토큰(JWT)의 sub
 create function auth.uid() returns uuid language sql stable as $$
@@ -27,6 +36,8 @@ create function auth.uid() returns uuid language sql stable as $$
 $$;
 grant usage on schema auth to anon, authenticated, service_role, migrator;
 grant select, references on auth.users to migrator;
+grant select on auth.identities to migrator;
+grant all on auth.identities to service_role;
 grant all on auth.users to service_role;
 
 grant usage on schema public to anon, authenticated, service_role;

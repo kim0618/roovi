@@ -11,3 +11,7 @@ export const WORKER_URL: string = (process.env.EXPO_PUBLIC_WORKER_URL ?? '').rep
 export const DEV_LOGINS: string = __DEV__ ? (process.env.EXPO_PUBLIC_DEV_LOGINS ?? '') : '';
 
 export const REMOTE = !!(SUPABASE_URL && SUPABASE_KEY && WORKER_URL);
+
+/** 구글·카카오 로그인(웹)에 쓰는 공개 값. 구글 OAuth 클라이언트 ID, 카카오 REST API 키(앱 키, 시크릿 아님) */
+export const GOOGLE_CLIENT_ID: string = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID ?? '';
+export const KAKAO_REST_KEY: string = process.env.EXPO_PUBLIC_KAKAO_REST_KEY ?? '';

@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { updateProfile } from '@/data/api';
+import { suggestedName, updateProfile } from '@/data/api';
 import { Avatar, Btn, Screen, theme } from '@/ui/kit';
 
 const MAX = 12;
@@ -10,10 +10,11 @@ const MAX = 12;
 /**
  * 처음 프로필 설정 (12/15): 룸 만들기와 같은 모양, 이름 하나를 크게
  * - 얼굴은 이름 첫 글자가 바로 들어가는 동그라미(눌러도 안 되던 "사진 바꾸기"는 뺌)
+ * - 카카오 닉네임·구글 이름을 미리 넣어 둔다(12/21, 그대로 완료하거나 고쳐 쓰면 된다)
  */
 export default function ProfileSetup() {
   const { next } = useLocalSearchParams<{ next?: string }>();
-  const [name, setName] = useState('');
+  const [name, setName] = useState(() => suggestedName(MAX));
   return (
     <Screen
       title="프로필"

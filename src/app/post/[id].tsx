@@ -3,10 +3,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { addComment, blockUser, deleteComment, deletePost, getPost, meId, now, toggleReaction, useQuery, userById } from '@/data/api';
+import { addComment, blockUser, deleteComment, deletePost, editPost, getPost, meId, now, toggleReaction, useQuery, userById } from '@/data/api';
 import { formatAgo, formatTime, shortLabel, weekdayOf } from '@/lib/day';
-import { Avatar, confirmAsk, ErrorBox, goBack, Photo, Screen, Skeleton, theme } from '@/ui/kit';
+import { Avatar, confirmAsk, ErrorBox, goBack, notify, Photo, Screen, Skeleton, theme } from '@/ui/kit';
 import { Burst, DoubleTap, StretchDots } from '@/ui/motion';
+import { PhotoViewer } from '@/ui/PhotoViewer';
 import { useBackToClose } from '@/lib/backClose';
 import { showSheet } from '@/lib/overlay';
 import { fileName, savePhoto, tellSaved } from '@/lib/save';
@@ -17,7 +18,9 @@ const DAY = 24 * 60 * 60 * 1000;
 
 /**
  * 사진 상세 (12/15)
- * - 머리: 룸 이름 + 날짜, 오른쪽 ⋯ 는 작은 메뉴(저장·신고·차단·삭제)
+ * - 머리: 룸 이름 + 날짜, 오른쪽 ⋯ 는 작은 메뉴(저장·신고·차단·삭제, 내 사진은 수정·삭제)
+ * - 사진 한 번 톡 = 크게 보기(12/22, 확대·옮기기), 두 번 톡 = 좋아요
+ * - 수정(12/21): 내 사진의 한 줄을 그 자리에서 고친다(사진은 그대로, 이 룸 게시물만)
  * - 올린 사람 줄 오른쪽에 남은 날 알약("6일 남음", 마지막 날은 루비)
  * - 사진 위 점으로 그날 몇 번째인지, 사진 양옆을 누르면 이전·다음
  * - 반응: 누가 했는지 얼굴 겹침 + 이름, 그 아래 이모지 줄(내가 고른 건 루비 밑줄)
@@ -28,6 +31,9 @@ export default function PostDetail() {
   const q = useQuery(() => getPost(id), [id]);
   const [text, setText] = useState('');
   const [menu, setMenu] = useState(false);
+  const [editing, setEditing] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [zoom, setZoom] = useState(false);
   const closeMenu = useCallback(() => setMenu(false), []);
   const dismissMenu = useBackToClose(menu, closeMenu);
 
@@ -105,6 +111,8 @@ export default function PostDetail() {
         <View style={st.menu}>
           <MenuItem close={dismissMenu} label="이 사진 저장" icon="download-outline" onPress={async () => tellSaved(await savePhoto(post.photo, fileName('roovi', room.name, date, nameOf(post.authorId))), '사진을 저장했어요')} />
           {mine ? (
+            <>
+            <MenuItem close={dismissMenu} label="수정" icon="create-outline" onPress={() => setEditing(post.message)} />
             <MenuItem
               close={dismissMenu}
               label="삭제"
@@ -117,6 +125,7 @@ export default function PostDetail() {
                 }, '삭제')
               }
             />
+            </>
           ) : (
             <>
               <MenuItem close={dismissMenu} label="신고" icon="flag-outline" danger onPress={() => pushOnce(`/report/${post.id}`)} />
@@ -137,6 +146,8 @@ export default function PostDetail() {
         </View>
       )}
 
+      {zoom && <PhotoViewer uri={post.photo} onClose={() => setZoom(false)} />}
+
       {/* 올린 사람 + 남은 날 */}
       <View style={st.head}>
         <Avatar user={author} size={32} />
@@ -151,7 +162,7 @@ export default function PostDetail() {
 
       {/* 사진: 위 점 = 그날 몇 번째, 양옆 누르거나 옆으로 밀면 이전·다음, 두 번 톡 = 좋아요 */}
       <View {...swipe.panHandlers}>
-        <DoubleTap onDouble={() => !mineHeart && toggleReaction(post.id, '❤️')} accessibilityLabel="사진 (두 번 누르면 좋아요)">
+        <DoubleTap onDouble={() => !mineHeart && toggleReaction(post.id, '❤️')} onSingle={() => setZoom(true)} accessibilityLabel="사진 (한 번 누르면 크게 보기, 두 번 누르면 좋아요)">
           <Photo uri={post.photo} radius={14} />
         </DoubleTap>
         {dayPostIds.length > 1 && (
@@ -175,7 +186,48 @@ export default function PostDetail() {
         )}
       </View>
 
-      {!!post.message && <Text style={st.message}>{post.message}</Text>}
+      {editing !== undefined ? (
+        <View style={{ gap: 8 }}>
+          <View style={st.editBox}>
+            <TextInput
+              value={editing}
+              onChangeText={setEditing}
+              placeholder="한 줄 남기기"
+              placeholderTextColor={theme.faint}
+              maxLength={80}
+              autoFocus
+              accessibilityLabel="한 줄 수정"
+              style={[st.editInput, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+            />
+          </View>
+          <View style={st.editRow}>
+            {editing.length >= 64 && <Text style={st.cTime}>{editing.length}/80</Text>}
+            <Text onPress={() => setEditing(undefined)} accessibilityRole="button" style={st.editCancel}>
+              취소
+            </Text>
+            <Text
+              onPress={async () => {
+                if (saving) return;
+                if (editing.trim() === post.message) return setEditing(undefined);
+                setSaving(true);
+                try {
+                  await editPost(post.id, editing);
+                  setEditing(undefined);
+                } catch (e) {
+                  notify(e instanceof Error ? e.message : '고치지 못했어요');
+                } finally {
+                  setSaving(false);
+                }
+              }}
+              accessibilityRole="button"
+              style={[st.editSave, saving && { opacity: 0.5 }]}>
+              {saving ? '저장하는 중…' : '저장'}
+            </Text>
+          </View>
+        </View>
+      ) : (
+        !!post.message && <Text style={st.message}>{post.message}</Text>
+      )}
 
       {/* 반응 */}
       <View style={{ gap: 10 }}>
@@ -237,7 +289,7 @@ export default function PostDetail() {
   );
 }
 
-function MenuItem({ label, icon, danger, onPress, close }: { close: (after?: () => void) => void; label: string; icon: 'download-outline' | 'trash-outline' | 'flag-outline' | 'remove-circle-outline'; danger?: boolean; onPress: () => void }) {
+function MenuItem({ label, icon, danger, onPress, close }: { close: (after?: () => void) => void; label: string; icon: 'download-outline' | 'create-outline' | 'trash-outline' | 'flag-outline' | 'remove-circle-outline'; danger?: boolean; onPress: () => void }) {
   return (
     <Pressable
       // 메뉴를 닫는 뒤로 기록 되돌리기가 끝난 뒤에 실행해야 화면 이동이 취소되지 않는다
@@ -265,6 +317,11 @@ const st = StyleSheet.create({
   side: { position: 'absolute', top: 0, bottom: 0, width: '30%', justifyContent: 'center', paddingHorizontal: 8 },
   sideBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
   message: { color: theme.text, fontSize: 16, lineHeight: 23 },
+  editBox: { borderRadius: 14, backgroundColor: theme.fill, paddingHorizontal: 14, height: 46, justifyContent: 'center' },
+  editInput: { color: theme.text, fontSize: 16, paddingVertical: 0, height: 44 },
+  editRow: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 18 },
+  editCancel: { color: theme.sub, fontSize: 14, fontWeight: '600' },
+  editSave: { color: theme.primaryText, fontSize: 14, fontWeight: '700' },
   reactors: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   reactorText: { color: theme.sub, fontSize: 13, flexShrink: 1 },
   emojis: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 },

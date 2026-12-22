@@ -331,7 +331,7 @@ try {
   ok('관리자는 신고 목록을 본다', !!rep, JSON.stringify(ov.reports));
   ok('관리자도 신고 안 된 사진은 못 본다', (await canView(ADM, pA)) === null);
   await one(ADM, 'select public.admin_report_image($1) as k', [rep.id]);
-  ok('신고 사진 열람은 기록이 남는다', (await su("select count(*)::int n from private.admin_log where action = 'view_reported_image'")).rows[0].n === 1);
+  ok('신고 사진 열람은 기록을 남기지 않는다(12/18 결정)', (await su("select count(*)::int n from private.admin_log where action like 'view_%'")).rows[0].n === 0);
   await as(ADM, "select public.admin_resolve_report($1, 'remove')", [rep.id]);
   ok('관리자가 지운 사진은 모두에게 안 보임', (await canView(A, pA)) === null);
 
@@ -464,8 +464,131 @@ try {
   await rejects('[검증4] 정지된 사람 STORY 저장 표시 거부', () => as(SP, "insert into public.story_saves (room_id, record_date) values ($1, '2026-12-28')", [RH]), /row-level security/);
   await rejects('[검증4] 정지 전 예약을 정지 뒤 확정 거부', () => as('service', 'select public.complete_upload($1, 1000)', [spRes.image_id]), /no_owner/);
   await rejects('[검증4] 정지된 사람이 만든 링크 거부', async () => join(await newUser('정지링크손님'), spTok), /invite_not_found/);
+  const susList = (await one(ADM, 'select public.admin_suspended() as v')).v;
+  ok('[관리자 웹] 정지된 사람 목록에 보임', susList.some((x) => x.id === SP.id), JSON.stringify(susList));
   await as(ADM, 'select public.admin_suspend($1, false)', [SP.id]);
   ok('[검증4] 정지 풀면 다시 보임', (await canView(SP, hp)) !== null);
+  ok('[관리자 웹] 정지 풀면 목록에서 빠짐', !(await one(ADM, 'select public.admin_suspended() as v')).v.some((x) => x.id === SP.id));
+  ok('[관리자 웹] 운영자 확인: 운영자 true', (await one(ADM, 'select public.admin_check() as v')).v === true);
+  ok('[관리자 웹] 운영자 확인: 일반 false', (await one(SP, 'select public.admin_check() as v')).v === false);
+  await rejects('[관리자 웹] 일반 사용자 정지 목록 거부', () => as(SP, 'select public.admin_suspended()'), /not_admin/);
+  await rejects('[관리자 웹] 일반 사용자 기록 거부', () => as(SP, 'select public.admin_recent_log(10)'), /not_admin/);
+  await rejects('[관리자 웹] 익명 운영자 확인 거부', () => as('anon', 'select public.admin_check()'), /permission denied/);
+  const logs = (await one(ADM, 'select public.admin_recent_log(5) as v')).v;
+  ok('[관리자 웹] 기록은 최신순·이름 붙음', logs.length === 5 && logs[0].action === 'unsuspend' && logs[0].target === SP.id && logs[0].target_name === '정지2', JSON.stringify(logs[0]));
+  // 회원 목록·상세
+  await rejects('[회원] 일반 사용자 목록 거부', () => as(SP, "select public.admin_members('', 'recent', 0)"), /not_admin/);
+  await rejects('[회원] 일반 사용자 상세 거부', () => as(SP, 'select public.admin_member($1)', [SP.id]), /not_admin/);
+  const mem = (await one(ADM, "select public.admin_members('정지2', 'recent', 0) as v")).v;
+  ok('[회원] 이름으로 찾기', mem.total === 1 && mem.rows[0].id === SP.id && mem.rows[0].rooms >= 1, JSON.stringify(mem));
+  const all = (await one(ADM, "select public.admin_members(null, 'recent', 0) as v")).v;
+  ok('[회원] 전체 목록·최근 가입순', all.total >= 5 && all.rows.length === Math.min(50, all.total) && all.rows[0].created_at >= all.rows[all.rows.length - 1].created_at, String(all.total));
+  const byRep = (await one(ADM, "select public.admin_members(null, 'reports', 0) as v")).v.rows;
+  ok('[회원] 받은 신고 많은 순', byRep[0].reports >= Math.max(...byRep.map((x) => Number(x.reports))), JSON.stringify(byRep.slice(0, 3)));
+  await su("update auth.users set email = 'hello@example.com', raw_app_meta_data = $2 where id = $1", [SP.id, { provider: 'kakao' }]);
+  const det = (await one(ADM, 'select public.admin_member($1) as v', [SP.id])).v;
+  ok('[회원] 상세: 가린 이메일·로그인 방식', det.email === 'he***@example.com' && det.provider === 'kakao', JSON.stringify([det.email, det.provider]));
+  ok('[회원] 상세: 룸·최근 7일·기록', det.rooms.length >= 1 && det.days.length === 14 && det.log.some((l) => l.action === 'suspend') && det.log.some((l) => l.action === 'unsuspend'), JSON.stringify(det).slice(0, 300));
+  ok('[회원] 상세에 사진·글 없음', !/photo|message|r2_key|body/.test(JSON.stringify(det)), JSON.stringify(det).slice(0, 200));
+  ok('[회원] 상세를 열어도 열람 기록 없음', (await su("select count(*)::int n from private.admin_log where action like 'view_%'")).rows[0].n === 0);
+  await rejects('[회원] 없는 사람 상세', () => as(ADM, 'select public.admin_member($1)', [randomUUID()]), /not_found/);
+
+  // 통계: 활동 횟수만 센다 (12/18)
+  {
+    const S1 = await newUser('통계1');
+    const S2 = await newUser('통계2');
+    const SR = await createRoom(S1, '통계룸');
+    const SR2 = await createRoom(S1, '통계룸2');
+    await join(S2, await invite(S1, SR));
+    const up = await upload(S1, [SR, SR2], '한 줄');
+    // 두 룸에 올리면 게시물이 둘, 순서는 정해져 있지 않으니 S2가 있는 룸 것을 고른다
+    const sp = (await su('select id from public.posts where image_id = $1 and room_id = $2', [up.image, SR])).rows[0].id;
+    await as(S2, 'select public.mark_room_seen($1)', [SR]);
+    await as(S2, 'select public.mark_room_seen($1)', [SR]);
+    await as(S2, "insert into public.reactions (post_id, emoji) values ($1, '❤️')", [sp]);
+    await as(S2, "insert into public.comments (post_id, body) values ($1, '좋다')", [sp]);
+    const act = async (u) => (await su('select coalesce(sum(uploads),0)::int up, coalesce(sum(comments),0)::int c, coalesce(sum(reactions),0)::int r, coalesce(sum(opens),0)::int o from private.activity_days where user_id = $1', [u.id])).rows[0];
+    const a1 = await act(S1), a2 = await act(S2);
+    ok('[통계] 두 룸에 올려도 한 장으로 셈', a1.up === 1, JSON.stringify(a1));
+    ok('[통계] 룸 열기·반응·댓글 횟수', a2.o === 2 && a2.r === 1 && a2.c === 1 && a2.up === 0, JSON.stringify(a2));
+    await rejects('[통계] 사용자는 활동 횟수 표 못 읽음', () => as(S1, 'select * from private.activity_days'), /permission denied/);
+    await rejects('[통계] 일반 사용자 통계 거부', () => as(S1, 'select public.admin_stats()'), /not_admin/);
+    const byAct = (await one(ADM, "select public.admin_members(null, 'active', 0) as v")).v.rows;
+    const ts = byAct.map((x) => x.last_active_at).filter(Boolean);
+    ok('[통계] 회원 목록 최근 활동순', ts.length >= 2 && ts.every((x, i) => i === 0 || ts[i - 1] >= x) && byAct.findIndex((x) => !x.last_active_at) >= ts.length - 0 || byAct.every((x) => x.last_active_at), JSON.stringify(byAct.slice(0, 3)));
+    const pg1 = (await one(ADM, "select public.admin_members(null, 'recent', 0, 3) as v")).v, pg2 = (await one(ADM, "select public.admin_members(null, 'recent', 3, 3) as v")).v;
+    ok('[회원] 쪽 나누기', pg1.rows.length === 3 && pg2.rows.length === 3 && pg1.total === pg2.total && !pg2.rows.some((x) => pg1.rows.some((y) => y.id === x.id)));
+    const r1 = byAct.find((x) => x.id === S1.id);
+    ok('[통계] 회원 목록 7일 올림·방장 룸·활동한 날', r1 && r1.uploads_7d === 1 && r1.owns === 2 && r1.days_14 === 1, JSON.stringify(r1));
+    const d1 = (await one(ADM, 'select public.admin_member($1) as v', [S1.id])).v;
+    ok('[통계] 상세 활동 횟수', d1.activity.uploads === 1 && d1.activity.reactions_got === 1 && d1.activity.days_30 === 1 && d1.avatar === false, JSON.stringify(d1.activity));
+    ok('[통계] 상세 14일', d1.days.length === 14 && d1.days[13].uploads === 1, JSON.stringify(d1.days.slice(-2)));
+    ok('[통계] 상세에 내용 없음', !/r2_key|message|body|좋다|한 줄/.test(JSON.stringify(d1)), JSON.stringify(d1).slice(0, 200));
+    const st = (await one(ADM, 'select public.admin_stats() as v')).v;
+    ok('[통계] 날짜별 14일·오늘 활동', st.daily.length === 14 && st.daily[13].uploads >= 1 && st.daily[13].active >= 2 && st.active_1 >= 2, JSON.stringify(st.daily[13]));
+    ok('[통계] 기능 사용', st.features.uploaded >= 1 && st.features.reacted >= 1 && st.features.commented >= 1, JSON.stringify(st.features));
+    ok('[통계] 시각 24칸·요일 7칸', st.hours.length === 24 && st.hours.reduce((a, b) => a + b, 0) >= 1 && st.weekdays.length === 7, JSON.stringify(st.hours));
+    ok('[통계] 룸 크기별', st.rooms.some((x) => x.label === '2명' && x.live >= 1) && st.rooms.some((x) => x.label === '혼자'), JSON.stringify(st.rooms));
+    ok('[통계] 한 줄 붙인 비율·이모지', st.message_share.with >= 1 && st.emoji['❤️'] >= 1, JSON.stringify([st.message_share, st.emoji]));
+    ok('[통계] 통계에 이름·내용 없음', !/통계1|통계2|통계룸|한 줄|좋다/.test(JSON.stringify(st)));
+    // 신고 상세
+    const S3 = await newUser('통계3');
+    await join(S3, await invite(S1, SR));
+    const up2 = await upload(S1, [SR], '문제 사진');
+    await as(S2, "select public.report_post($1, '불쾌함')", [up2.posts[0]]);
+    await as(S3, "select public.report_post($1, '스팸')", [up2.posts[0]]);
+    const rid = (await su("select id from public.reports where image_id = $1 and reason = '불쾌함'", [up2.image])).rows[0].id;
+    await rejects('[신고 상세] 일반 사용자 거부', () => as(S2, 'select public.admin_report($1)', [rid]), /not_admin/);
+    const rep = (await one(ADM, 'select public.admin_report($1) as v', [rid])).v;
+    ok('[신고 상세] 사유·사진 정보·룸', rep.reason === '불쾌함' && rep.photo.message === '문제 사진' && rep.photo.live === true && rep.room.members === 3, JSON.stringify(rep).slice(0, 300));
+    ok('[신고 상세] 같은 사진 다른 신고·사람 이력', rep.others.length === 1 && rep.others[0].reporter === '통계3' && rep.others[0].reporter_id === S3.id && rep.author.name === '통계1' && rep.reporter.made === 1, JSON.stringify([rep.others, rep.author, rep.reporter]));
+    ok('[신고 상세] 파일 위치는 안 줌', !/r2_key|photos\//.test(JSON.stringify(rep)));
+    ok('[신고 상세] 현황에 사진 묶음 id', (await one(ADM, 'select public.admin_overview() as v')).v.reports.filter((x) => x.image_id === up2.image).length === 2);
+    // 신고된 사람의 최근 사진 (본인 것만)
+    const other = await upload(S2, [SR], '남의 사진');
+    await rejects('[신고 상세] 일반 사용자 작성자 사진 거부', () => as(S2, 'select public.admin_author_photos($1)', [rid]), /not_admin/);
+    const aph = (await one(ADM, 'select public.admin_author_photos($1) as v', [rid])).v;
+    ok('[신고 상세] 작성자 사진만(다른 사람 사진 없음)', aph.length === 2 && aph.every((x) => x.image !== other.image) && aph.some((x) => x.reported) && aph[0].rooms.includes('통계룸'), JSON.stringify(aph));
+    ok('[신고 상세] 작성자 사진 파일 위치', !!(await one(ADM, 'select public.admin_author_image($1, $2) as v', [rid, aph[0].image])).v);
+    await rejects('[신고 상세] 남의 사진 파일 거부', () => as(ADM, 'select public.admin_author_image($1, $2)', [rid, other.image]), /not_found/);
+    const vl = (await su("select count(*)::int n from private.admin_log where action like 'view_%'")).rows[0].n;
+    ok('[신고 상세] 작성자 사진 열람 기록 없음', vl === 0, String(vl));
+    await as(ADM, "select public.admin_resolve_report($1, 'keep')", [rid]);
+    const done = (await one(ADM, 'select public.admin_done_reports(50) as v', [])).v;
+    ok('[신고 탭] 처리한 신고 목록(최근 처리순)', done.some((x) => x.id === rid && x.action === 'keep' && x.author === '통계1'), JSON.stringify(done.slice(0, 2)));
+    ok('[신고 탭] 처리 전 신고 수는 운영자만', (await one(S1, 'select public.admin_open_reports() as v', [])).v === null && Number.isInteger((await one(ADM, 'select public.admin_open_reports() as v', [])).v));
+    await rejects('[신고 탭] 일반 사용자 처리한 신고 거부', () => as(S1, 'select public.admin_done_reports(10)'), /not_admin/);
+    // 베타 둘러보기: 신고 없이도 룸 사진 전부
+    await rejects('[둘러보기] 일반 사용자 룸 목록 거부', () => as(S1, 'select public.admin_rooms()'), /not_admin/);
+    await rejects('[둘러보기] 일반 사용자 룸 거부', () => as(S1, 'select public.admin_room($1)', [SR]), /not_admin/);
+    await rejects('[둘러보기] 일반 사용자 사진 거부', () => as(S1, 'select public.admin_image($1)', [other.image]), /not_admin/);
+    const rooms = (await one(ADM, 'select public.admin_rooms() as v')).v;
+    ok('[둘러보기] 룸 목록', rooms.some((x) => x.id === SR && x.members === 3 && x.photos >= 2 && x.owner === '통계1'), JSON.stringify(rooms.find((x) => x.id === SR)));
+    const room = (await one(ADM, 'select public.admin_room($1) as v', [SR])).v;
+    ok('[둘러보기] 룸 사진 전부(신고 안 된 것도)', room.posts.some((x) => x.image === other.image && x.author.name === '통계2' && x.message === '남의 사진' && !x.reported) && room.posts.some((x) => x.reported) && room.members.length === 3, JSON.stringify(room.posts.map((x) => [x.author?.name, x.message])));
+    ok('[둘러보기] 파일 위치는 안 줌', !/r2_key|photos\//.test(JSON.stringify(room)));
+    ok('[둘러보기] 신고 안 된 사진 파일', !!(await one(ADM, 'select public.admin_image($1) as v', [other.image])).v);
+    await rejects('[둘러보기] 없는 사진 거부', () => as(ADM, 'select public.admin_image($1)', [randomUUID()]), /not_found/);
+    ok('[둘러보기] 회원 상세 참여 룸에 id', (await one(ADM, 'select public.admin_member($1) as v', [S2.id])).v.rooms.some((x) => x.id === SR));
+    await as(ADM, "select public.admin_set_switch('admin_browse', false)");
+    await rejects('[둘러보기] 끄면 룸 목록 막힘', () => as(ADM, 'select public.admin_rooms()'), /browse_off/);
+    await rejects('[둘러보기] 끄면 사진 파일 막힘', () => as(ADM, 'select public.admin_image($1)', [other.image]), /browse_off/);
+    ok('[둘러보기] 스위치 기록', (await su("select count(*)::int n from private.admin_log where action = 'switch:admin_browse=false'")).rows[0].n === 1);
+    await as(ADM, "select public.admin_set_switch('admin_browse', true)");
+    ok('[둘러보기] 다시 켜면 열림', (await one(ADM, 'select public.admin_rooms() as v')).v.length >= 1);
+    await rejects('[신고 상세] 처리한 신고로는 작성자 사진 못 봄', () => as(ADM, 'select public.admin_author_photos($1)', [rid]), /not_found/);
+    const rep2 = (await one(ADM, 'select public.admin_report($1) as v', [rid])).v;
+    ok('[신고 상세] 처리 뒤 상태·신고한 사람 문제없음 이력', rep2.status === 'resolved' && rep2.action === 'keep' && rep2.reporter.kept === 1, JSON.stringify(rep2.reporter));
+    const clock = (await su('select fake_now from private.clock')).rows[0].fake_now;
+    await su("update private.clock set fake_now = fake_now + interval '1 day'");
+    await as(S1, 'select public.mark_room_seen($1)', [SR]);
+    const mid = (await one(ADM, 'select public.admin_stats() as v')).v.retention;
+    await su("update private.clock set fake_now = fake_now + interval '1 day'");
+    const st2 = (await one(ADM, 'select public.admin_stats() as v')).v;
+    ok('[통계] 다음 날이 안 끝나면 다음 날 재방문에 안 셈', st2.retention.d1_base - mid.d1_base >= 2, JSON.stringify([mid, st2.retention]));
+    ok('[통계] 가입 다음 날 다시 온 사람', st2.retention.d1 >= 1 && st2.retention.d1_base >= 2, JSON.stringify(st2.retention));
+    await su('update private.clock set fake_now = $1', [clock]);
+  }
 
   // 5. 방장 룸 5개 한도를 넘겨받기로 우회
   const O5 = await newUser('방장5');
@@ -600,6 +723,7 @@ try {
   await rejects('[2차N1·N2·N3] 탈퇴 뒤 같은 로그인으로 다시 가입 거부', () => as(SN, "select public.complete_signup('새이름', true, true)"), /account_deleted/);
   ok('[2차N2] 탈퇴해도 강퇴 기록은 남음', (await su('select kicked from private.room_departures where room_id = $1 and user_id = $2', [R2a, SN.id])).rows[0]?.kicked === true);
 
+
   // N4: 댓글 쓰고 지우기 반복
   const G4 = await newUser('도배');
   await join(G4, await invite(H2, R2a));
@@ -707,6 +831,61 @@ try {
   await rejects('[워커] 없는 스위치 이름 거부', () => as('service', "select public.worker_set_switch('nope', 'x')"), /bad_switch/);
   await su('update private.settings set upload_blocked = false');
 
+  // ---------- 웹 푸시 알림 (20261218110000_web_push.sql) ----------
+  await setNow(kst(12, 28, 10));
+  const P1 = await newUser('푸시하나');
+  const P2 = await newUser('푸시둘');
+  const P3 = await newUser('푸시셋');
+  const PR = await createRoom(P1, '푸시룸');
+  await join(P2, await invite(P1, PR));
+  await join(P3, await invite(P1, PR));
+  await rows('service', 'select * from public.push_pending()'); // 들어온 알림은 비워 둔다
+  const ep = (n) => `https://fcm.googleapis.com/fcm/send/test-${n}`;
+  const key87 = 'B' + 'a'.repeat(86);
+  const key22 = 'c'.repeat(22);
+  await as(P2, 'select public.push_subscribe($1, $2, $3)', [ep('p2'), key87, key22]);
+  ok('[푸시] 내 기기 구독 저장', (await su('select count(*)::int n from private.push_subs where user_id = $1', [P2.id])).rows[0].n === 1);
+  await rejects('[푸시] 모르는 주소는 거부', () => as(P2, 'select public.push_subscribe($1, $2, $3)', ['https://evil.example.com/x', key87, key22]), /check constraint/);
+  await rejects('[푸시] 키 모양이 틀리면 거부', () => as(P2, 'select public.push_subscribe($1, $2, $3)', [ep('bad'), 'short', key22]), /check constraint/);
+  await rejects('[푸시] 로그인 안 하면 구독 불가', () => as('anon', 'select public.push_subscribe($1, $2, $3)', [ep('anon'), key87, key22]), /permission denied/);
+  await rejects('[푸시] 구독 표는 API로 못 읽음', () => as(P2, 'select * from private.push_subs'), /permission denied/);
+  await rejects('[푸시] 사용자는 보낼 목록 함수 실행 불가', () => as(P2, 'select * from public.push_pending()'), /permission denied/);
+  await upload(P1, [PR], '푸시 시험');
+  const pend = await rows('service', 'select * from public.push_pending()');
+  ok('[푸시] 새 사진 알림이 구독한 사람 기기로 한 줄', pend.length === 1 && pend[0].user_id === P2.id && pend[0].kind === 'new_post' && pend[0].room_name === '푸시룸' && pend[0].actor_name === '푸시하나', JSON.stringify(pend));
+  ok('[푸시] 구독 안 한 사람(P3) 알림도 보낸 것으로 표시', (await su("select count(*)::int n from public.notifications where user_id = $1 and kind = 'new_post' and pushed_at is null", [P3.id])).rows[0].n === 0);
+  ok('[푸시] 한 번 꺼낸 건 다시 안 나옴', (await rows('service', 'select * from public.push_pending()')).length === 0);
+  ok('[푸시] 설정 기본값은 모두 켬', JSON.stringify((await one(P2, 'select public.get_notify_prefs() as v')).v) === '{"new_post":true,"reaction":true,"expiring":true}');
+  await as(P2, 'select public.set_notify_prefs(false, true, true)');
+  await upload(P1, [PR], '');
+  ok('[푸시] 새 사진을 끄면 안 보냄', (await rows('service', 'select * from public.push_pending()')).length === 0);
+  ok('[푸시] 꺼도 앱 안 알림은 그대로 쌓임', (await su("select count(*)::int n from public.notifications where user_id = $1 and kind = 'new_post'", [P2.id])).rows[0].n === 2);
+  const p2post = (await upload(P2, [PR], '')).posts[0];
+  await rows('service', 'select * from public.push_pending()');
+  await as(P1, 'select public.push_subscribe($1, $2, $3)', [ep('p1'), key87, key22]);
+  await as(P1, 'insert into public.comments (post_id, body) values ($1, $2)', [p2post, '멋지다']);
+  const cm = await rows('service', 'select * from public.push_pending()');
+  ok('[푸시] 댓글 알림에 댓글 글이 같이 옴', cm.length === 1 && cm[0].kind === 'comment' && cm[0].comment === '멋지다' && cm[0].user_id === P2.id, JSON.stringify(cm));
+  await as(P2, 'select public.set_notify_prefs(true, false, true)');
+  await as(P1, "insert into public.reactions (post_id, emoji) values ($1, '❤️')", [p2post]);
+  ok('[푸시] 반응·댓글을 끄면 안 보냄', (await rows('service', 'select * from public.push_pending()')).length === 0);
+  await as(P2, 'select public.set_notify_prefs(true, true, true)');
+  await upload(P3, [PR], '');
+  await setNow(kst(12, 28, 11));
+  ok('[푸시] 30분 넘게 묵은 알림은 안 보냄', (await rows('service', 'select * from public.push_pending()')).length === 0);
+  await as(P1, 'select public.push_subscribe($1, $2, $3)', [ep('p2'), key87, key22]);
+  ok('[푸시] 같은 기기를 다른 계정이 구독하면 그 계정으로 옮김', (await su('select user_id from private.push_subs where endpoint = $1', [ep('p2')])).rows[0].user_id === P1.id);
+  for (let i = 0; i < 12; i++) await as(P3, 'select public.push_subscribe($1, $2, $3)', [ep(`p3-${i}`), key87, key22]);
+  ok('[푸시] 한 사람 기기는 최근 10개까지', (await su('select count(*)::int n from private.push_subs where user_id = $1', [P3.id])).rows[0].n === 10);
+  await as(P3, 'select public.push_unsubscribe($1)', [ep('p1')]);
+  ok('[푸시] 남의 기기 구독은 못 지움', (await su('select count(*)::int n from private.push_subs where endpoint = $1', [ep('p1')])).rows[0].n === 1);
+  await as(P3, 'select public.push_unsubscribe($1)', [ep('p3-11')]);
+  ok('[푸시] 내 기기 구독 지우기', (await su('select count(*)::int n from private.push_subs where endpoint = $1', [ep('p3-11')])).rows[0].n === 0);
+  await as('service', 'select public.push_drop($1)', [[ep('p3-10')]]);
+  ok('[푸시] 없어진 구독은 Worker가 지움', (await su('select count(*)::int n from private.push_subs where endpoint = $1', [ep('p3-10')])).rows[0].n === 0);
+  await as('service', 'select public.delete_account($1)', [P3.id]);
+  ok('[푸시] 탈퇴하면 기기 구독도 지워짐', (await su('select count(*)::int n from private.push_subs where user_id = $1', [P3.id])).rows[0].n === 0);
+
   // ---------- 계정 삭제 ----------
   await setNow(kst(12, 26, 12));
   const before = await upload(A, [R1], '삭제 전');
@@ -717,6 +896,155 @@ try {
   const k2 = (await rows('service', 'select * from public.run_maintenance()')).map((x) => x.r2_key);
   ok('탈퇴한 사람 파일은 지울 대상', k2.includes(before.key));
   await rejects('탈퇴 뒤 같은 토큰으로 RPC 거부', () => createRoom(A, 'x'), /no_profile/);
+  // 12/21 프로필 사진: Worker만 바꾸고(경로 형식 검사), 보기는 나·같은 룸 사람만
+  {
+    await setNow(kst(12, 28, 12));
+    const P = await newUser('사진주인');
+    const Q = await newUser('같은룸');
+    const X = await newUser('남');
+    const room = await createRoom(P, '사진룸');
+    await join(Q, await invite(P, room));
+    const key1 = `avatars/${P.id}/${'a'.repeat(32)}.jpg`;
+    const key2 = `avatars/${P.id}/${'b'.repeat(32)}.jpg`;
+    await rejects('[프로필 사진] 앱(로그인 사용자)은 set_avatar를 못 부름', () => as(P, 'select public.set_avatar($1, $2)', [P.id, key1]), /permission denied/);
+    await rejects('[프로필 사진] 앱은 photo_key를 직접 못 바꿈', () => as(P, 'update public.profiles set photo_key = $1 where id = $2', [key1, P.id]), /permission denied/);
+    await rejects('[프로필 사진] 남의 경로 형식은 거부', () => as('service', 'select public.set_avatar($1, $2)', [P.id, `avatars/${Q.id}/${'a'.repeat(32)}.jpg`]), /bad_key/);
+    await rejects('[프로필 사진] 이상한 경로는 거부', () => as('service', 'select public.set_avatar($1, $2)', [P.id, `photos/${P.id}/x.jpg`]), /bad_key/);
+    const first = (await one('service', 'select public.set_avatar($1, $2) as old', [P.id, key1])).old;
+    const second = (await one('service', 'select public.set_avatar($1, $2) as old', [P.id, key2])).old;
+    ok('[프로필 사진] 바꾸면 예전 경로를 돌려줌(Worker가 파일 삭제)', first === null && second === key1, JSON.stringify({ first, second }));
+    const view = async (viewer) => (await one('service', 'select public.can_view_avatar($1, $2) as k', [P.id, viewer.id])).k;
+    ok('[프로필 사진] 나는 봄', (await view(P)) === key2);
+    ok('[프로필 사진] 같은 룸 사람은 봄', (await view(Q)) === key2);
+    ok('[프로필 사진] 같은 룸이 아닌 사람은 못 봄', (await view(X)) === null);
+    await as(Q, 'select public.leave_room($1)', [room]);
+    ok('[프로필 사진] 룸을 나가면 못 봄', (await view(Q)) === null);
+    await as(ADM, 'select public.admin_suspend($1, true)', [P.id]);
+    await rejects('[프로필 사진] 정지된 계정은 못 바꿈', () => as('service', 'select public.set_avatar($1, $2)', [P.id, key1]), /suspended/);
+    ok('[프로필 사진] 정지된 사람의 사진은 안 보임', (await view(P)) === null);
+    await as(ADM, 'select public.admin_suspend($1, false)', [P.id]);
+    const gone = (await one('service', 'select public.set_avatar($1, null) as old', [P.id])).old;
+    ok('[프로필 사진] 지우기는 경로를 돌려주고 비움', gone === key2 && (await one('service', 'select public.avatar_key($1) as k', [P.id])).k === null);
+    await rejects('[프로필 사진] 앱은 can_view_avatar를 못 부름', () => as(X, 'select public.can_view_avatar($1, $2)', [P.id, X.id]), /permission denied/);
+  }
+
+  // 12/22 룸 대표 사진: Worker만 바꾸고(방장만·경로 형식), 보기는 지금 멤버만, 룸이 지워지면 정리 목록으로
+  {
+    await setNow(kst(12, 28, 12));
+    const O = await newUser('방장');
+    const M = await newUser('멤버');
+    const X = await newUser('바깥');
+    const room = await createRoom(O, '표지룸');
+    await join(M, await invite(O, room));
+    const k = (c) => `covers/${room}/${c.repeat(32)}.jpg`;
+    const set = (u, key) => one('service', 'select public.set_room_cover($1, $2, $3) as old', [u.id, room, key]);
+    await rejects('[룸 표지] 앱은 set_room_cover를 못 부름', () => as(O, 'select public.set_room_cover($1, $2, $3)', [O.id, room, k('a')]), /permission denied/);
+    await rejects('[룸 표지] 앱은 cover_key를 직접 못 바꿈', () => as(O, 'update public.rooms set cover_key = $1 where id = $2', [k('a'), room]), /permission denied/);
+    await rejects('[룸 표지] 방장 아니면 못 바꿈', () => set(M, k('a')), /not_owner/);
+    await rejects('[룸 표지] 다른 룸 경로는 거부', () => set(O, `covers/${randomUUID()}/${'a'.repeat(32)}.jpg`), /bad_key/);
+    const first = (await set(O, k('a'))).old;
+    const second = (await set(O, k('b'))).old;
+    ok('[룸 표지] 바꾸면 예전 경로를 돌려줌(Worker가 파일 삭제)', first === null && second === k('a'));
+    const view = async (u) => (await one('service', 'select public.can_view_cover($1, $2) as k', [room, u.id])).k;
+    ok('[룸 표지] 방장·멤버는 봄', (await view(O)) === k('b') && (await view(M)) === k('b'));
+    ok('[룸 표지] 멤버 아닌 사람은 못 봄', (await view(X)) === null);
+    await as(M, 'select public.leave_room($1)', [room]);
+    ok('[룸 표지] 나가면 못 봄', (await view(M)) === null);
+    await as(ADM, 'select public.admin_suspend($1, true)', [O.id]);
+    await rejects('[룸 표지] 정지된 방장은 못 바꿈', () => set(O, k('c')), /suspended/);
+    await as(ADM, 'select public.admin_suspend($1, false)', [O.id]);
+    await rejects('[룸 표지] 앱은 정리 목록을 못 읽음', () => as(O, 'select * from public.r2_trash_keys()'), /permission denied/);
+    await as(O, 'select public.delete_room($1)', [room]);
+    const trash = (await rows('service', 'select * from public.r2_trash_keys() as k')).map((x) => x.k);
+    ok('[룸 표지] 룸을 지우면 표지 경로가 정리 목록에', trash.includes(k('b')), JSON.stringify(trash));
+    await as('service', 'select public.r2_trash_done($1)', [[k('b')]]);
+    ok('[룸 표지] 지운 뒤 목록에서 빠짐', !(await rows('service', 'select * from public.r2_trash_keys() as k')).some((x) => x.k === k('b')));
+  }
+
+  // 12/21 한 줄 고치기: 내 사진만, 이 룸 게시물만, 지운 것·기간 지난 것·나간 룸은 안 됨, 신고 증거(images.message)는 원문 그대로
+  {
+    await setNow(kst(12, 28, 13));
+    const P = await newUser('고치는사람');
+    const Q = await newUser('옆사람');
+    const r1 = await createRoom(P, '고침1');
+    const r2 = await createRoom(P, '고침2');
+    await join(Q, await invite(P, r1));
+    const up = await upload(P, [r1, r2], '처음 한 줄');
+    const byRoom = async (room) => (await one('service', 'select id from public.posts where image_id = $1 and room_id = $2', [up.image, room])).id;
+    const p1 = await byRoom(r1);
+    const p2 = await byRoom(r2);
+    const msg = async (post) => (await one('service', 'select message from public.posts where id = $1', [post])).message;
+    await as(P, 'select public.edit_post($1, $2)', [p1, '  고친 한 줄  ']);
+    ok('[한 줄 고치기] 내 사진은 고침(앞뒤 빈칸 정리)', (await msg(p1)) === '고친 한 줄');
+    ok('[한 줄 고치기] 같이 올린 다른 룸 게시물은 그대로', (await msg(p2)) === '처음 한 줄');
+    ok('[한 줄 고치기] 옆사람에게도 고친 한 줄이 보임', (await one(Q, 'select message from public.posts where id = $1', [p1])).message === '고친 한 줄');
+    ok('[한 줄 고치기] 신고 증거(올릴 때 원문)는 그대로', (await one('service', 'select message from public.images where id = $1', [up.image])).message === '처음 한 줄');
+    await as(P, 'select public.edit_post($1, $2)', [p1, '']);
+    ok('[한 줄 고치기] 비우기 가능', (await msg(p1)) === '');
+    await rejects('[한 줄 고치기] 남의 사진은 못 고침', () => as(Q, 'select public.edit_post($1, $2)', [p1, '남이 고침']), /not_allowed/);
+    await rejects('[한 줄 고치기] 80자 넘으면 거부', () => as(P, 'select public.edit_post($1, $2)', [p1, '가'.repeat(81)]), /message_too_long/);
+    await rejects('[한 줄 고치기] 로그인 안 한 사람은 못 부름', () => as('anon', 'select public.edit_post($1, $2)', [p1, 'x']), /permission denied/);
+    await rejects('[한 줄 고치기] 앱이 posts를 직접 못 고침', () => as(P, 'update public.posts set message = $1 where id = $2', ['직접', p1]), /permission denied/);
+    await as(P, 'select public.delete_post($1)', [p2]);
+    await rejects('[한 줄 고치기] 지운 사진은 못 고침', () => as(P, 'select public.edit_post($1, $2)', [p2, 'x']), /not_allowed/);
+    const r3 = await createRoom(Q, '나갈룸');
+    await join(P, await invite(Q, r3));
+    const up3 = await upload(P, [r3], '나가기 전');
+    await as(P, 'select public.leave_room($1)', [r3]);
+    await rejects('[한 줄 고치기] 나간 룸 사진은 못 고침', () => as(P, 'select public.edit_post($1, $2)', [up3.posts[0], 'x']), /not_allowed/);
+    await setNow('2027-01-06T12:00:00+09:00');
+    await rejects('[한 줄 고치기] 7일 지나면 못 고침', () => as(P, 'select public.edit_post($1, $2)', [p1, 'x']), /not_allowed/);
+  }
+
+  // 12/21 재가입 제한(맨 끝: 시계를 1년 뒤로 돌리고 정리 작업을 돌리므로 다른 시험 뒤에): 탈퇴하면 로그인 계정이 지워지고 같은 구글·카카오로 오면 새 계정이 생긴다 → 로그인 회사 번호로 막는다
+  {
+    const withId = async (name, provider, sub) => {
+      const u = await newUser(name);
+      await su('insert into auth.identities (user_id, provider, provider_id) values ($1, $2, $3)', [u.id, provider, sub]);
+      return u;
+    };
+    const fresh = async (provider, sub) => {
+      const u = { id: (await su('select gen_random_uuid() id')).rows[0].id };
+      await su('insert into auth.users (id) values ($1)', [u.id]);
+      await su('insert into auth.identities (user_id, provider, provider_id) values ($1, $2, $3)', [u.id, provider, sub]);
+      return u;
+    };
+    const after = (days) => new Date(Date.parse(kst(12, 29, 12)) + days * 86400000).toISOString();
+    const signup = (u) => as(u, "select public.complete_signup('다시', true, true)");
+    await setNow(kst(12, 29, 12));
+    const G = await withId('구글탈퇴', 'google', 'g-111');
+    await as('service', 'select public.delete_account($1)', [G.id]);
+    ok('[재가입] 탈퇴하면 로그인 번호는 해시로만 남음', (await su("select count(*)::int n from private.signup_blocks where id_hash = 'g-111'")).rows[0].n === 0 && (await su("select count(*)::int n from private.signup_blocks where provider = 'google'")).rows[0].n === 1);
+    await su('delete from auth.users where id = $1', [G.id]);
+    const G2 = await fresh('google', 'g-111');
+    await rejects('[재가입] 일반 탈퇴 29일 뒤 같은 구글로 가입 거부', async () => { await setNow(after(29)); await signup(G2); }, /rejoin_blocked/);
+    const other = await fresh('kakao', 'g-111');
+    await setNow(kst(12, 29, 12));
+    await signup(other);
+    ok('[재가입] 다른 로그인 회사의 같은 번호는 막지 않음', true);
+    await setNow(after(31));
+    await signup(G2);
+    ok('[재가입] 일반 탈퇴 31일 뒤에는 가입됨', (await su('select count(*)::int n from public.profiles where id = $1', [G2.id])).rows[0].n === 1);
+
+    await setNow(kst(12, 29, 12));
+    const K = await withId('카카오정지', 'kakao', 'k-222');
+    await as(ADM, 'select public.admin_suspend($1, true)', [K.id]);
+    await as('service', 'select public.delete_account($1)', [K.id]);
+    await su('delete from auth.users where id = $1', [K.id]);
+    const K2 = await fresh('kakao', 'k-222');
+    await rejects('[재가입] 정지 중 탈퇴는 31일 뒤에도 거부', async () => { await setNow(after(31)); await signup(K2); }, /rejoin_blocked/);
+    await rejects('[재가입] 정지 중 탈퇴는 364일 뒤에도 거부', async () => { await setNow(after(364)); await signup(K2); }, /rejoin_blocked/);
+    await as('service', 'select * from public.run_maintenance()');
+    ok('[재가입] 정리 작업은 아직 안 끝난 제한을 지우지 않음', (await su("select count(*)::int n from private.signup_blocks where provider = 'kakao'")).rows[0].n === 1);
+    const before = (await su("select (select count(*)::int from public.reports where status <> 'open') r")).rows[0];
+    await setNow(after(366));
+    await as('service', 'select * from public.run_maintenance()');
+    const left = (await su("select (select count(*)::int from public.reports where status <> 'open') r, (select count(*)::int from public.reports where status <> 'open' and coalesce(resolved_at, created_at) < (select fake_now from private.clock) - interval '1 year') old")).rows[0];
+    ok('[보관] 끝난 신고는 1년 지난 것만 지움', left.r < before.r && left.r > 0 && left.old === 0, JSON.stringify({ before, left }));
+    ok('[재가입] 기한이 지난 제한은 정리 작업이 지움', (await su('select count(*)::int n from private.signup_blocks')).rows[0].n === 0);
+    await signup(K2);
+    ok('[재가입] 정지 중 탈퇴 1년 뒤에는 가입됨', (await su('select count(*)::int n from public.profiles where id = $1', [K2.id])).rows[0].n === 1);
+  }
 } catch (e) {
   fails.push('시험 중단: ' + e.stack);
   console.log('시험 중단', e);

@@ -28,18 +28,25 @@ if grep -rqE 'roovi\.test|sb_secret_[A-Za-z0-9]|postgres(ql)?://|localhost:87[0-
   exit 1
 fi
 grep -rq "$WORKER_URL" "$OUT" || { echo 'Worker 주소가 배포본에 없습니다' >&2; exit 1; }
+# 웹 푸시(12/18): 서비스 워커·manifest가 있고 VAPID 공개 키가 들어갔는지
+VAPID=$(grep '^EXPO_PUBLIC_VAPID_PUBLIC_KEY=' .env | cut -d= -f2-)
+[ -f "$OUT/sw.js" ] && [ -f "$OUT/manifest.json" ] || { echo 'sw.js·manifest.json이 배포본에 없습니다' >&2; exit 1; }
+[ -n "$VAPID" ] && grep -rqF "$VAPID" "$OUT" || { echo 'VAPID 공개 키가 배포본에 없습니다(알림이 안 켜짐)' >&2; exit 1; }
 
 # 보안 머리글(04-security 5절): https·HSTS, 우리 주소·Supabase·Worker만 허용
-# react-native-web은 스타일을 <style>로 넣어 style-src에 'unsafe-inline'이 필요하다. 스크립트는 우리 파일만
+# react-native-web은 스타일을 <style>로 넣어 style-src에 'unsafe-inline'이 필요하다. 스크립트는 우리 파일 + 카카오 공유 SDK(무결성 확인)만
+# 12/21: 카카오 로그인 토큰 교환(kauth.kakao.com)·카카오 SDK API(kapi.kakao.com)를 연결 허용
 cat > "$OUT/_headers" <<EOF
 /*
   Strict-Transport-Security: max-age=31536000; includeSubDomains
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: $WORKER_URL; font-src 'self' data:; connect-src 'self' blob: data: $SB_URL $WORKER_URL; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://t1.kakaocdn.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: $WORKER_URL; font-src 'self' data:; connect-src 'self' blob: data: $SB_URL $WORKER_URL https://kauth.kakao.com https://kapi.kakao.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Permissions-Policy: geolocation=(), microphone=(), camera=(self)
 /_expo/*
   Cache-Control: public, max-age=31536000, immutable
+/sw.js
+  Cache-Control: no-cache
 EOF
 
 if [ "${1:-}" = "--dry" ]; then echo "빌드·검사 끝: $OUT"; exit 0; fi

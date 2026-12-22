@@ -1,14 +1,17 @@
 import { Fraunces_600SemiBold_Italic } from '@expo-google-fonts/fraunces/600SemiBold_Italic';
 import { NanumPenScript_400Regular } from '@expo-google-fonts/nanum-pen-script/400Regular';
 import { useFonts } from 'expo-font';
-import { Stack, useNavigationContainerRef } from 'expo-router';
+import { router, Stack, useNavigationContainerRef, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 
+import { isRemote, useAuthReady, useScenario } from '@/data/api';
+import '@/lib/install'; // 브라우저의 "홈 화면에 추가" 신호는 일찍 오므로 처음부터 받아 둔다
 import { resumePendingPick } from '@/lib/startUpload';
 import { StoryShotHost } from '@/lib/storyShot';
 import { Frame, HAND_FONT, setNavRef, theme, WORDMARK_FONT } from '@/ui/kit';
+import { InAppGate } from '@/ui/InAppGate';
 import { Overlay } from '@/ui/Overlay';
 import { UploadSheet } from '@/ui/UploadSheet';
 
@@ -23,6 +26,37 @@ if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getEle
   document.head.appendChild(tag);
 }
 
+// 홈 화면에 추가했을 때 앱처럼 열리게(주소창 없이) + 아이폰 웹 알림은 이렇게 추가한 경우에만 된다(12/18 웹 푸시)
+if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.querySelector('link[rel=manifest]')) {
+  const add = (tag: string, attrs: Record<string, string>) => {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    document.head.appendChild(el);
+  };
+  add('link', { rel: 'manifest', href: '/manifest.json' });
+  add('link', { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' });
+  add('meta', { name: 'theme-color', content: '#111113' });
+  add('meta', { name: 'apple-mobile-web-app-title', content: 'roovi' });
+  add('meta', { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' });
+}
+
+/** 로그인 없이 열 수 있는 화면: 첫 화면, 소셜 로그인에서 돌아오는 곳, 초대, 가입(약관·프로필), 약관 전문, 개발용 */
+const OPEN = /^\/($|login|auth\/|invite\/|onboarding\/|settings\/legal|dev)/;
+
+/**
+ * (진짜 서버일 때만) 로그인 정보를 다 읽었는데 가입을 마친 사람이 아니면 첫 화면으로 보낸다. 가짜 데이터는 디자인 확인용이라 그대로 둔다.
+ * 웹에서 /rooms 같은 주소로 바로 오거나, 로그인만 하고 가입(약관·이름) 전에 앱을 다시 연 경우
+ */
+function useSignInGuard(mounted: boolean) {
+  const path = usePathname();
+  const sc = useScenario();
+  const authReady = useAuthReady();
+  const out = isRemote && mounted && authReady && !sc.signedIn && !OPEN.test(path);
+  useEffect(() => {
+    if (out) router.replace('/');
+  }, [out]);
+}
+
 export default function RootLayout() {
   setNavRef(useNavigationContainerRef());
   // 이름 글꼴이 늦게 붙어 글자가 바뀌어 보이지 않게, 불러올 때까지(실패해도) 잠깐 기다린다
@@ -34,6 +68,7 @@ export default function RootLayout() {
     const t = setTimeout(() => void resumePendingPick(), 600);
     return () => clearTimeout(t);
   }, [ready]);
+  useSignInGuard(ready);
   if (!ready) return null;
   return (
     <Frame>
@@ -45,6 +80,8 @@ export default function RootLayout() {
       </Stack>
       <UploadSheet />
       <Overlay />
+      {/* 카톡 등 앱 안 브라우저면 기본 브라우저로 넘기고 안내 화면으로 덮는다(웹) */}
+      <InAppGate />
     </Frame>
   );
 }

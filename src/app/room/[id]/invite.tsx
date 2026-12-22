@@ -5,17 +5,33 @@ import { useFonts } from 'expo-font';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Animated, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
-import { createInvite, getInvites, getRoom, meId, now, revokeInvite, useQuery } from '@/data/api';
+import { createInvite, getInvites, getRoom, meId, now, revokeInvite, setRoomCover, useQuery } from '@/data/api';
+import { openAvatarSheet } from '@/lib/startUpload';
 import type { Invite } from '@/data/types';
+import { canKakaoShare, preloadKakao, shareToKakao } from '@/lib/kakaoShare';
+import { siteUrl } from '@/lib/site';
 import { Avatar, Btn, Choice, confirmAsk, ErrorBox, notify, Notice, Screen, theme, ToggleRow } from '@/ui/kit';
+import { KakaoMark } from '@/ui/SignIn';
 
 const HOUR = 60 * 60 * 1000;
 const HAND = 'NanumPenScript';
 
+// 12/21: 예전엔 roovi.pages.dev(다른 서비스 주소)로 만들고 있었다
 function linkOf(inv: Invite) {
-  return `https://roovi.pages.dev/invite/${inv.token}`;
+  return `${siteUrl()}/invite/${inv.token}`;
+}
+
+/** 카카오톡 공유 카드: 보낸 사람·룸 이름이 제목, 아래 버튼 "들어가기" */
+async function sendKakao(inv: Invite, roomName: string, myName: string) {
+  await shareToKakao({
+    title: myName ? `${myName}님이 '${roomName}' 룸에 초대했어요` : `'${roomName}' 룸에 초대받았어요`,
+    description: 'roovi · 우리들의 일주일',
+    url: linkOf(inv),
+    imageUrl: `${siteUrl()}/kakao-invite.png`,
+    button: '들어가기',
+  });
 }
 
 async function share(inv: Invite, roomName: string) {
@@ -23,10 +39,7 @@ async function share(inv: Invite, roomName: string) {
   const message = `roovi ${roomName} 룸에 초대할게요\n${url}`;
   if (Platform.OS === 'web') {
     if (navigator.share) await navigator.share({ text: message }).catch(() => {});
-    else {
-      await navigator.clipboard?.writeText(url).catch(() => {});
-      notify('링크를 복사했어요');
-    }
+    else notify((await copyWeb(url)) ? '링크를 복사했어요' : '복사하지 못했어요. 다시 눌러 주세요');
   } else await Share.share({ message });
 }
 
@@ -50,12 +63,36 @@ export default function InviteScreen() {
   const full = members.length >= 10;
   const name = room.data?.room.name ?? '';
   const recent = [...new Set(room.data?.days.flatMap((d) => d.posts).sort((a, b) => b.createdAt - a.createdAt).map((p) => p.photo) ?? [])];
-  const latest = recent[0];
+  // 12/22 대표 사진이 있으면 앞 카드는 대표 사진, 뒤 부채는 최근 사진. 없으면 지금처럼 최근 사진 → 색 + 글자
+  const cover = room.data?.room.cover;
+  const front = cover ?? recent[0];
+  const fan = cover ? recent.slice(0, 2) : recent.slice(1, 3);
+  const isOwner = room.data?.room.ownerId === meId();
+  const [coverBusy, setCoverBusy] = useState(false);
+  const changeCover = async (uri: string | null) => {
+    setCoverBusy(true);
+    try {
+      await setRoomCover(id, uri);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '바꾸지 못했어요');
+    } finally {
+      setCoverBusy(false);
+    }
+  };
   const summary = `${hours === 168 ? '7일' : `${hours}시간`} · ${uses}명 · ${includeToday ? '오늘 사진부터 보여 줌' : '들어온 뒤 사진부터'}`;
   const live = invites.data?.filter((i) => i.expiresAt > now()) ?? [];
   // 만든 링크가 폐기·만료·다 쓰여 목록에서 빠지면 새 링크를 만든다
   const current = made && live.some((i) => i.token === made.token) ? made : undefined;
   const canRevoke = (inv: Invite) => inv.createdBy === meId() || room.data?.room.ownerId === meId();
+  const myName = members.find((m) => m.user.id === meId())?.user.name ?? '';
+  const kakao = canKakaoShare();
+  useEffect(() => preloadKakao(), []);
+  // 링크가 없으면 지금 조건으로 하나 만들고, 있으면 그 링크를 쓴다
+  const linkNow = async () => {
+    const inv = current ?? (await createInvite(id, { hours, maxUses: uses, includeToday }));
+    setMade(inv);
+    return inv;
+  };
 
   // 읽기 실패면 "0/10명" 같은 틀린 숫자 대신 실패 화면
   const failed = room.error ?? invites.error;
@@ -65,27 +102,56 @@ export default function InviteScreen() {
       title="초대하기"
       right={fresh ? <Btn label="건너뛰기" kind="text" onPress={() => router.replace(`/room/${id}`)} /> : undefined}
       footer={
-        <Btn
-          label={current ? '링크 다시 보내기' : '초대 링크 보내기'}
-          disabled={full || !room.data}
-          onPress={async () => {
-            const inv = current ?? (await createInvite(id, { hours, maxUses: uses, includeToday }));
-            setMade(inv);
-            await share(inv, name);
-          }}
-        />
+        kakao ? (
+          // 웹: 카카오톡 공유가 기본, 카톡이 없는 사람에게는 링크 복사
+          <View style={{ gap: 4 }}>
+            <Pressable
+              disabled={full || !room.data}
+              accessibilityRole="button"
+              onPress={() => void linkNow().then((inv) => sendKakao(inv, name, myName)).catch((e: unknown) => notify(e instanceof Error && e.message !== 'kakao sdk' ? e.message : '카카오톡을 열지 못했어요. 링크 복사로 보내 주세요.'))}
+              style={({ pressed }) => [st.kakaoBtn, (full || !room.data) && { opacity: 0.35 }, pressed && { opacity: 0.7 }]}>
+              <KakaoMark />
+              <Text style={st.kakaoText}>카카오톡으로 보내기</Text>
+            </Pressable>
+            <Btn label="링크 복사" kind="text" disabled={full || !room.data} onPress={() => void linkNow().then(copy).catch((e: unknown) => notify(e instanceof Error ? e.message : '링크를 만들지 못했어요'))} />
+          </View>
+        ) : (
+          <Btn
+            label={current ? '링크 다시 보내기' : '초대 링크 보내기'}
+            disabled={full || !room.data}
+            onPress={async () => {
+              const inv = await linkNow();
+              await share(inv, name);
+            }}
+          />
+        )
       }>
       {full && <Notice tone="warn">룸이 가득 찼어요 (10명).</Notice>}
 
       {/* 룸 폴라로이드: 뒤에 최근 사진 두 장이 부채처럼 펼쳐짐 (Fan cards) */}
       <View style={st.fanBox}>
-        {recent.slice(1, 3).map((uri, i) => (
+        {fan.map((uri, i) => (
           <FanCard key={uri} uri={uri} side={i === 0 ? -1 : 1} />
         ))}
       <View style={st.polaroid}>
-        <View style={[st.shot, { backgroundColor: latest ? theme.fill : room.data?.room.coverColor ?? theme.fill }]}>
-          {latest ? <Image source={{ uri: latest }} style={StyleSheet.absoluteFill} contentFit="cover" /> : <Text style={st.initial}>{name.slice(0, 1)}</Text>}
-        </View>
+        <Pressable
+          disabled={!isOwner || coverBusy}
+          onPress={() => openAvatarSheet((uri) => changeCover(uri), cover ? () => changeCover(null) : undefined, '대표 사진')}
+          accessibilityRole={isOwner ? 'button' : 'image'}
+          accessibilityLabel={isOwner ? '대표 사진 바꾸기' : '대표 사진'}
+          style={[st.shot, { backgroundColor: front ? theme.fill : room.data?.room.coverColor ?? theme.fill }]}>
+          {front ? <Image source={{ uri: front }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} /> : <Text style={st.initial}>{name.slice(0, 1)}</Text>}
+          {coverBusy && (
+            <View style={[StyleSheet.absoluteFill, st.coverBusy]}>
+              <ActivityIndicator color="#fff" />
+            </View>
+          )}
+          {isOwner && !coverBusy && (
+            <View style={st.coverBadge}>
+              <Ionicons name="camera" size={14} color="#fff" />
+            </View>
+          )}
+        </Pressable>
         <Text numberOfLines={1} style={[st.hand, { fontFamily: fontsLoaded ? HAND : undefined }]}>
           {name}
         </Text>
@@ -147,7 +213,7 @@ export default function InviteScreen() {
               <View style={{ flex: 1 }}>
                 <Text numberOfLines={1} style={st.linkUrl}>
                   {/* 링크 원문은 만든 기기만 안다(DB에는 해시만). 다른 기기에서 만든 링크는 주소를 가리고 폐기만 */}
-                  {inv.token.startsWith('id:') ? 'roovi.pages.dev/invite/…' : linkOf(inv).replace('https://', '')}
+                  {inv.token.startsWith('id:') ? `${siteUrl().replace(/^https?:\/\//, '')}/invite/…` : linkOf(inv).replace(/^https?:\/\//, '')}
                 </Text>
                 <Text style={st.linkMeta}>
                   {inv.uses}/{inv.maxUses}명 · {Math.round((inv.expiresAt - now()) / HOUR)}시간 남음
@@ -198,14 +264,27 @@ function FanCard({ uri, side }: { uri: string; side: -1 | 1 }) {
   );
 }
 
+/** 웹 복사: 실패하면 false (브라우저가 막으면 "복사했어요"를 띄우지 않는다) */
+async function copyWeb(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function copy(inv: Invite) {
-  if (Platform.OS === 'web') await navigator.clipboard?.writeText(linkOf(inv)).catch(() => {});
-  else await Clipboard.setStringAsync(linkOf(inv));
+  if (Platform.OS === 'web') {
+    if (!(await copyWeb(linkOf(inv)))) return notify('복사하지 못했어요. 다시 눌러 주세요');
+  } else await Clipboard.setStringAsync(linkOf(inv));
   // 안드로이드 13 이상은 시스템이 복사 미리보기를 직접 띄우므로 겹치지 않게 뺀다
   if (!(Platform.OS === 'android' && Number(Platform.Version) >= 33)) notify('링크를 복사했어요');
 }
 
 const st = StyleSheet.create({
+  kakaoBtn: { height: 52, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: '#FEE500' },
+  kakaoText: { fontSize: 16, fontWeight: '600', color: 'rgba(0,0,0,0.85)' },
   fanBox: { alignItems: 'center', marginTop: 12 },
   back: { position: 'absolute', top: 0, opacity: 0.9 },
   polaroid: {
@@ -224,6 +303,8 @@ const st = StyleSheet.create({
   },
   shot: { width: '100%', aspectRatio: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   initial: { color: '#3B2F27', fontSize: 64, fontWeight: '800' },
+  coverBusy: { backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
+  coverBadge: { position: 'absolute', right: 8, bottom: 8, width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
   hand: { color: '#3B2F27', fontSize: 26, height: 52, lineHeight: 52, textAlign: 'center' },
   members: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 10 },
   count: { color: theme.sub, fontSize: 13 },

@@ -10,15 +10,32 @@ compatibility_date = "2026-12-01"
 [[r2_buckets]]
 binding = "PHOTOS"
 bucket_name = "roovi-photos"
+# 로컬 wrangler dev도 연습용 저장소(.wrangler/state) 말고 실제 R2를 쓴다(12/18 사용자 결정). 연습용으로 돌리려면 wrangler dev --local
+remote = true
 
-# 매시간 5분(UTC). 한국 새벽 4시 5분 = UTC 19:05도 여기에 들어간다
+# 매분 하나: 쌓인 알림을 기기로 보내기(웹 푸시, 12/18), 매시간 5분(UTC)에는 정기 정리도(한국 새벽 4시 5분 = UTC 19:05 포함)
+# 무료 요금제는 계정 전체 크론 5개라 하나로 합침(12/21, src/index.ts scheduled)
+# 요청 속도 제한(12/22): 접속 주소마다 1분 한도. namespace_id는 계정 안에서 겹치지 않는 숫자(문자열)
+[[ratelimits]]
+name = "RL_VIEW"
+namespace_id = "2201"
+simple = { limit = 600, period = 60 }
+
+[[ratelimits]]
+name = "RL_API"
+namespace_id = "2202"
+simple = { limit = 120, period = 60 }
+
 [triggers]
-crons = ["5 * * * *"]
+crons = ["* * * * *"]
 
 [vars]
 SUPABASE_URL = "https://bxuwwamxxynsngdpsgdp.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_TLROckWHqJ11pbpUsorA0w_N5lcc0Nf"
 ALLOWED_ORIGINS = "http://localhost:8095,https://roovis.pages.dev"
 R2_LIMIT_BYTES = "10000000000"
+PUSH_SUBJECT = "https://roovis.pages.dev"
+# 웹 푸시 VAPID 공개 키(공개해도 되는 값). 비밀 키는 VAPID_PRIVATE_KEY 비밀 값
+VAPID_PUBLIC_KEY = "BE2yGWn3F0rWLSb3yEz1VPE7d5SPJR53juyM0k3sgbHsqyZ4-4R7ZvCtaWTRFcrkCSVo6VJhpAC0VMIdgxAinqA"
 
-# 비밀 값은 여기에 쓰지 않는다: wrangler secret put SUPABASE_SECRET_KEY / IMG_SIGN_KEY (로컬은 .dev.vars)
+# 비밀 값은 여기에 쓰지 않는다: wrangler secret put SUPABASE_SECRET_KEY / IMG_SIGN_KEY / VAPID_PRIVATE_KEY (로컬은 .dev.vars)

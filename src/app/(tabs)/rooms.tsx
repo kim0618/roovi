@@ -10,6 +10,8 @@ import { Avatar, Btn, Empty, ErrorBox, PillBtn, Screen, Skeleton, T, theme } fro
 import { openUploadSheet } from '@/lib/startUpload';
 import { pushOnce } from '@/lib/nav';
 import { refreshRoomWidget } from '@/widget/update';
+import { installAsked, installWay, markInstallAsked } from '@/lib/install';
+import { openInstallGuide } from '@/ui/InstallGuide';
 
 /**
  * 홈 = 룸 목록 (12/14, 실제 앱 조사 뒤 다시 정함)
@@ -25,6 +27,18 @@ export default function Rooms() {
   useEffect(() => {
     if (q.data) void refreshRoomWidget();
   }, [q.data]);
+  // 웹: 처음 한 번 "홈 화면에 추가" 안내(12/21). 브라우저의 설치 창 신호가 늦게 올 수 있어 잠깐 기다렸다가 고른다
+  const listed = !!q.data;
+  useEffect(() => {
+    if (!listed || installAsked()) return;
+    const t = setTimeout(() => {
+      const way = installWay();
+      if (way === 'installed' || way === 'none') return;
+      markInstallAsked();
+      openInstallGuide(way);
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [listed]);
   return (
     <Screen tab="rooms" refresh back={false} brand right={<PillBtn icon="add" label="룸" a11y="룸 만들기" onPress={() => pushOnce('/room/new')} />}>
       {q.loading && <Skeleton kind="rooms" />}
@@ -57,6 +71,12 @@ function RoomCard({ r }: { r: RoomSummary }) {
   if (!cover) {
     return (
       <View style={st.emptyCard}>
+        {/* 12/22 대표 사진이 있으면 사진 없는 룸도 얼굴이 보이게 */}
+        {r.room.cover && (
+          <Pressable onPress={open} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Image source={{ uri: r.room.cover }} style={st.emptyCover} contentFit="cover" transition={150} />
+          </Pressable>
+        )}
         <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={r.room.name} style={({ pressed }) => [{ flex: 1, gap: 3 }, pressed && { opacity: 0.6 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
             <T bold numberOfLines={1} style={{ fontSize: 18, flexShrink: 1 }}>
@@ -168,6 +188,7 @@ const st = StyleSheet.create({
   name: { color: '#fff', fontSize: 20, fontWeight: '700', flexShrink: 1 },
   meta: { color: 'rgba(255,255,255,0.72)', fontSize: 13 },
   last: { color: 'rgba(255,255,255,0.88)', fontSize: 14 },
+  emptyCover: { width: 48, height: 48, borderRadius: 12 },
   emptyCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: theme.line },
   addBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: theme.fill, alignItems: 'center', justifyContent: 'center' },
 });

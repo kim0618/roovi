@@ -5,8 +5,10 @@
 // 가짜 데이터일 때는 화면 확인을 위해 여기서 같은 규칙을 흉내 낸다(canView).
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 
 import { dayStartOf, expiresAtOf, recordDateOf, visibleDates, type RecordDate } from '@/lib/day';
+import { currentEndpoint } from '@/lib/push';
 
 import * as mockDb from './mock';
 import * as R from './remote';
@@ -29,6 +31,23 @@ function changed() {
   unreadSnap = db.notifications.filter((n) => !n.read).length;
   listeners.forEach((l) => l());
 }
+// 서버에서 새로 받은 뒤: 안 읽은 알림 숫자가 바뀌었을 때만 그 숫자를 쓰는 곳(탭 배지)을 다시 그린다.
+// version은 안 올려서 읽기 화면은 다시 읽지 않는다("다시 시도" 뒤 배지가 0으로 남던 것, 12/18)
+if (REMOTE)
+  R.onLoaded(() => {
+    const n = db.notifications.filter((x) => !x.read).length;
+    if (n === unreadSnap) return;
+    unreadSnap = n;
+    listeners.forEach((l) => l());
+  });
+// 다른 앱에 갔다가 돌아오면(웹은 탭이 다시 보이면) 떠 있는 화면을 서버에서 새로 받는다. 그 전엔 화면을 새로 열 때만 받아서,
+// 열어 둔 룸에 친구가 올린 사진이 안 보였다(12/18 5명 시험). 방금 받았으면(20초 안) 그대로 둔다
+if (REMOTE)
+  AppState.addEventListener('change', (s) => {
+    if (s !== 'active' || !R.signedInId() || R.loadedAge() < 20_000) return;
+    R.invalidate();
+    changed();
+  });
 function subscribe(l: () => void) {
   listeners.add(l);
   return () => listeners.delete(l);
@@ -40,7 +59,22 @@ export class ApiError extends Error {}
 export const isRemote = REMOTE;
 
 // 진짜 서버: 저장된 로그인 정보를 읽고, 로그인 상태가 바뀌면 화면을 다시 그린다
-if (REMOTE) void R.initAuth(changed).then(changed);
+let authReady = !REMOTE;
+if (REMOTE)
+  void R.initAuth(changed).then(() => {
+    authReady = true;
+    changed();
+  });
+
+/** 저장된 로그인 정보를 다 읽었는지(진짜 서버는 앱이 켜진 뒤 잠깐 걸린다). 그 전에는 로그인 안 한 것으로 보지 않는다 */
+export function useAuthReady() {
+  return useSyncExternalStore(subscribe, () => authReady, () => authReady);
+}
+
+/** 운영자가 이용을 정지한 계정으로 로그인해 있는지(첫 화면 안내) */
+export function useSuspended() {
+  return useSyncExternalStore(subscribe, () => (REMOTE ? R.remoteDb.suspended : false), () => false);
+}
 
 /** 가입(이름·동의)까지 마친 계정인지. 진짜 서버에서 이미 가입한 사람은 로그인 뒤 동의·프로필 화면을 건너뛴다 */
 export const isSignedUp = () => (REMOTE ? R.remoteDb.hasProfile : false);
@@ -289,6 +323,15 @@ export async function deleteComment(postId: string, commentId: string) {
   if (REMOTE) return write(() => R.deleteComment(commentId));
   const post = db.posts.find((p) => p.id === postId)!;
   post.comments = post.comments.filter((c) => c.id !== commentId);
+  changed();
+}
+
+/** 내 사진 한 줄 고치기(80자, 이 룸 게시물만) */
+export async function editPost(postId: string, message: string) {
+  if (message.trim().length > 80) throw new ApiError('한 줄은 80자까지 쓸 수 있어요.');
+  if (REMOTE) return write(() => R.editPost(postId, message));
+  const post = db.posts.find((p) => p.id === postId)!;
+  post.message = message.trim();
   changed();
 }
 
@@ -669,67 +712,45 @@ export async function updateProfile(name: string) {
   changed();
 }
 
-// ---------- 관리자 ----------
-
-export async function getAdmin() {
-  if (REMOTE) {
-    const a = await R.getAdmin();
-    const u = await R.getUsage().catch(() => undefined);
-    // 신고된 사진은 열 때마다 서버에 기록이 남는다(관리자 화면을 여는 것이 곧 열람)
-    const reports = await Promise.all(
-      a.reports.map(async (r) => {
-        const photo = await R.adminReportImageUrl(r.id).catch(() => '');
-        const author: User = { id: r.author_id ?? '', name: r.author ?? '탈퇴한 사람', color: '#8a8f98' };
-        return {
-          id: r.id,
-          postId: r.post_id ?? '',
-          reporterId: '',
-          reason: r.reason,
-          createdAt: Date.parse(r.created_at),
-          status: 'open' as const,
-          post: photo ? ({ id: r.post_id ?? '', roomId: '', authorId: author.id, photo, message: '', createdAt: 0, reactions: [], comments: [] } as Post) : undefined,
-          author,
-          reporter: { id: '', name: r.reporter ?? '탈퇴한 사람', color: '#8a8f98' } as User,
-        };
-      }),
-    );
-    return {
-      usage: {
-        ...mockDb.usage,
-        r2StorageGB: u ? Math.round((u.r2Bytes / 1e9) * 100) / 100 : 0,
-        r2StorageLimitGB: u ? u.r2LimitBytes / 1e9 : 10,
-        // Workers 요청 수·DB 용량은 Cloudflare·Supabase 대시보드에서 본다(무료 API 없음)
-        workersRequestsToday: 0,
-        dbMB: 0,
-        users: a.users,
-        dau: a.active_today,
-        activeRooms: a.active_rooms,
-      },
-      scenario: { ...db.scenario, uploadBlocked: a.settings.upload_blocked, signupLimited: a.settings.signup_limited },
-      reports,
-    };
-  }
-  return wait({
-    usage: { ...db.usage },
-    scenario: { ...db.scenario },
-    reports: db.reports.map((r) => {
-      const post = db.posts.find((p) => p.id === r.postId);
-      return { ...r, post, author: post && userById(post.authorId), reporter: userById(r.reporterId) };
-    }),
-  });
-}
-
-export async function resolveReport(id: string, action: 'keep' | 'remove') {
-  if (REMOTE) return write(() => R.resolveReport(id, action));
-  const r = db.reports.find((x) => x.id === id);
-  if (!r) return;
-  r.status = 'resolved';
-  if (action === 'remove') {
-    const p = db.posts.find((x) => x.id === r.postId);
-    if (p) p.deleted = true;
-  }
+/** 프로필 사진 바꾸기(고른 사진 주소) · 지우기(null). 가짜 데이터에서는 고른 사진을 그대로 보여 준다 */
+export async function setAvatar(uri: string | null) {
+  if (REMOTE) return write(() => R.setAvatar(uri));
+  const me = db.users.find((u) => u.id === db.ME)!;
+  if (uri) me.photo = uri;
+  else delete me.photo;
   changed();
 }
+
+/** 룸 대표 사진 바꾸기(고른 사진 주소) · 지우기(null). 방장만 */
+export async function setRoomCover(roomId: string, uri: string | null) {
+  if (REMOTE) return write(() => R.setRoomCover(roomId, uri));
+  const room = db.rooms.find((r) => r.id === roomId)!;
+  if (room.ownerId !== db.ME) throw new ApiError('방장만 바꿀 수 있어요');
+  if (uri) room.cover = uri;
+  else delete room.cover;
+  changed();
+}
+
+// ---------- 알림 설정·웹 푸시 구독 (12/18). 가짜 데이터에서는 이 기기 안에서만 기억한다 ----------
+
+export type NotifyPrefs = { new_post: boolean; reaction: boolean; expiring: boolean };
+let mockPrefs: NotifyPrefs = { new_post: true, reaction: true, expiring: true };
+export async function getNotifyPrefs(): Promise<NotifyPrefs> {
+  if (REMOTE) return R.getNotifyPrefs();
+  return wait({ ...mockPrefs });
+}
+export async function setNotifyPrefs(p: NotifyPrefs) {
+  if (REMOTE) return R.setNotifyPrefs(p);
+  mockPrefs = { ...p };
+}
+export async function savePushSubscription(endpoint: string, p256dh: string, auth: string) {
+  if (REMOTE) return R.pushSubscribe(endpoint, p256dh, auth);
+}
+export async function removePushSubscription(endpoint: string) {
+  if (REMOTE) return R.pushUnsubscribe(endpoint);
+}
+
+// 관리자 기능은 앱에 없다(12/17 관리자 전용 웹 admin-web/로 옮김)
 
 // ---------- 개발용 상태 전환 ----------
 
@@ -752,9 +773,50 @@ export async function signIn(asNew: boolean, which = 0): Promise<void> {
   await wait(null);
 }
 
+/** 카카오·구글 로그인. 진짜 서버 웹은 그 회사 화면으로 넘어간다(돌아오면 /auth/callback). 가짜 데이터는 바로 로그인 */
+export async function signInSocial(provider: R.SocialProvider, next: string): Promise<void> {
+  guardNetwork();
+  if (REMOTE) return R.signInSocial(provider, next);
+  return signIn(true);
+}
+
+/** 처음 프로필 이름 칸에 미리 넣을 값: 카카오 닉네임·구글 이름(바꿀 수 있음, 12자까지) */
+export function suggestedName(max: number) {
+  return REMOTE ? Array.from(R.providerName()).slice(0, max).join('').trim() : '';
+}
+
+let finishing: Promise<{ result: 'signedUp' | 'new' | 'none'; next: string | null; failed: boolean }> | undefined;
+/**
+ * 소셜 로그인에서 돌아왔을 때: 세션을 만들고 가입(약관·이름)까지 마친 사람인지.
+ * 한 번만 처리한다(개발 모드에서 화면 효과가 두 번 돌아도 일회용 코드를 두 번 쓰지 않게 같은 약속을 돌려준다)
+ */
+export function finishSocialSignIn() {
+  finishing ??= (async () => {
+    if (!REMOTE) return { result: 'signedUp' as const, next: null, failed: false };
+    let next: string | null = null;
+    let failed = false;
+    try {
+      next = await R.finishSocialSignIn();
+    } catch {
+      failed = true;
+    }
+    await R.initAuth(changed);
+    await R.sync(true).catch(() => {});
+    changed();
+    const result = !R.signedInId() ? ('none' as const) : R.remoteDb.hasProfile ? ('signedUp' as const) : ('new' as const);
+    return { result, next, failed };
+  })().finally(() => setTimeout(() => (finishing = undefined), 3000));
+  return finishing;
+}
+
 export function signOut() {
   if (REMOTE) {
-    void R.signOut().then(changed);
+    // 이 기기로 오던 알림을 끊고 나간다(같은 기기에 다른 사람이 로그인할 수 있어서)
+    void currentEndpoint()
+      .then((ep) => (ep ? R.pushUnsubscribe(ep) : undefined))
+      .catch(() => {})
+      .then(() => R.signOut())
+      .then(changed);
     return;
   }
   db.scenario.signedIn = false;
@@ -770,9 +832,4 @@ export async function deleteAccount() {
 export function setScenario(patch: Partial<DevScenario>) {
   Object.assign(db.scenario, patch);
   changed();
-  // 진짜 서버: 업로드 중지·가입 제한은 관리자 스위치(서버 기록이 남는다). 나머지는 이 기기 화면 시험용
-  if (REMOTE) {
-    if (patch.uploadBlocked !== undefined) void R.setSwitch('upload_blocked', patch.uploadBlocked).then(changed);
-    if (patch.signupLimited !== undefined) void R.setSwitch('signup_limited', patch.signupLimited).then(changed);
-  }
 }

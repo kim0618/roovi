@@ -30,11 +30,13 @@ export default function Upload() {
   const rooms = useQuery(getMyRooms);
   const [fontsLoaded] = useFonts({ [HAND]: NanumPenScript_400Regular });
   const [photo, setPhoto] = useState<string | undefined>(() => pickedPhoto(pickKey));
-  const [picked, setPicked] = useState<string[]>(room ? [room] : []);
+  // 아직 안 건드렸으면(undefined) 룸 안에서 왔을 땐 그 룸, 룸이 하나뿐이면 그 룸이 골라진 채로(12/18 5명 시험: 한 번 더 눌러야 했음)
+  const [touched, setPicked] = useState<string[] | undefined>(room ? [room] : undefined);
+  const picked = touched ?? (rooms.data?.length === 1 ? [rooms.data[0].id] : []);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const toggle = (id: string) => setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
 
   if (!photo) return <Redirect href="/rooms" />;
   if (state.loading || rooms.loading) return <Screen title="올리기">{<Loading />}</Screen>;
@@ -80,15 +82,19 @@ export default function Upload() {
           </Pressable>
         </View>
         <View style={st.caption}>
+          {/* 12/21 사용자 "텍스트 쓰는것도 없는데": 비어 있을 땐 연필 + 쓰는 줄로 칸임을 보이게. 글은 폴라로이드 오른쪽 아래에 쓰듯 오른쪽 정렬("오른쪽에 써지는게 더 자연스럽지않나") */}
           <TextInput
             value={message}
             onChangeText={setMessage}
             placeholder="한 줄 남기기"
-            placeholderTextColor="rgba(59,47,39,0.38)"
+            placeholderTextColor="rgba(59,47,39,0.55)"
             maxLength={MAX}
             accessibilityLabel="한 줄 남기기"
+            spellCheck={false}
+            autoCorrect={false}
             style={[st.hand, { fontFamily: fontsLoaded ? HAND : undefined }, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
           />
+          {!message && <Ionicons name="pencil" size={17} color="rgba(59,47,39,0.55)" />}
           {message.length >= MAX * 0.8 && (
             <Text style={st.count}>
               {message.length}/{MAX}
@@ -150,8 +156,8 @@ const st = StyleSheet.create({
   shot: { width: '100%', aspectRatio: 4 / 5, backgroundColor: '#18171A', overflow: 'hidden' },
   change: { position: 'absolute', top: 10, right: 10, flexDirection: 'row', alignItems: 'center', gap: 5, height: 30, paddingHorizontal: 11, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.55)' },
   changeText: { color: '#fff', fontSize: 13, fontWeight: '600' },
-  caption: { height: 64, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  hand: { flex: 1, color: INK, fontSize: 24, paddingVertical: 0 },
+  caption: { height: 52, marginTop: 6, marginBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(59,47,39,0.16)' },
+  hand: { flex: 1, color: INK, fontSize: 24, paddingVertical: 0, textAlign: 'right' },
   count: { color: 'rgba(59,47,39,0.45)', fontSize: 11 },
   ring: { width: 62, height: 62, borderRadius: 31, borderWidth: 2, borderColor: 'transparent', padding: 3 },
   cover: { flex: 1, borderRadius: 26, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },

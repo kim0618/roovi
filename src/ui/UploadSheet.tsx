@@ -18,7 +18,7 @@ export function UploadSheet() {
 }
 
 function Menu() {
-  const { roomName, anchor } = useUploadSheet();
+  const { roomName, anchor, onRemove } = useUploadSheet();
   const insets = useSafeAreaInsets();
   const dismiss = useBackToClose(true, closeUploadSheet);
   const [t] = useState(() => new Animated.Value(0));
@@ -34,8 +34,8 @@ function Menu() {
         accessibilityViewIsModal
         style={[
           st.menu,
-          anchor === 'top' ? { top: insets.top + 50, right: 12 } : { bottom: insets.bottom + 72, alignSelf: 'center' },
-          { opacity: t, transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: anchor === 'top' ? [-8, 0] : [8, 0] }) }, { scale: t.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] },
+          anchor === 'top' ? { top: insets.top + 50, right: 12 } : anchor === 'avatar' ? { top: insets.top + 196, alignSelf: 'center' } : { bottom: insets.bottom + 72, alignSelf: 'center' },
+          { opacity: t, transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: anchor ? [-8, 0] : [8, 0] }) }, { scale: t.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] },
         ]}>
         {roomName && (
           <Text numberOfLines={1} style={st.room}>
@@ -45,16 +45,22 @@ function Menu() {
         <Item icon="camera-outline" label="촬영" onPress={() => choosePhoto(true, dismiss)} />
         <View style={st.rule} />
         <Item icon="images-outline" label="앨범에서 고르기" onPress={() => choosePhoto(false, dismiss)} />
+        {onRemove && (
+          <>
+            <View style={st.rule} />
+            <Item icon="trash-outline" label="사진 지우기" danger onPress={() => dismiss(onRemove)} />
+          </>
+        )}
       </Animated.View>
     </View>
   );
 }
 
-function Item({ icon, label, onPress }: { icon: 'camera-outline' | 'images-outline'; label: string; onPress: () => void }) {
+function Item({ icon, label, onPress, danger }: { icon: 'camera-outline' | 'images-outline' | 'trash-outline'; label: string; onPress: () => void; danger?: boolean }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [st.item, pressed && { backgroundColor: 'rgba(255,255,255,0.06)' }]}>
-      <Text style={st.label}>{label}</Text>
-      <Ionicons name={icon} size={20} color={theme.text} />
+      <Text style={[st.label, danger && { color: theme.danger }]}>{label}</Text>
+      <Ionicons name={icon} size={20} color={danger ? theme.danger : theme.text} />
     </Pressable>
   );
 }

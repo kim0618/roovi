@@ -4,3 +4,7 @@ SUPABASE_SECRET_KEY=
 IMG_SIGN_KEY=
 # 예전 방식(대칭 키) 프로젝트일 때만
 SUPABASE_JWT_SECRET=
+# (선택) 관리자 웹 주소. 로컬은 http://localhost:8096
+ADMIN_ORIGIN=
+# 웹 푸시 VAPID 비밀 키(d, base64url). 없으면 푸시를 보내지 않는다
+VAPID_PRIVATE_KEY=

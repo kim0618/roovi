@@ -1,0 +1,86 @@
+// 1분마다(크론) 아직 안 보낸 알림을 꺼내 기기로 보낸다. 문구는 앱 알림 탭(src/data/remote noteOf)과 같은 말투.
+// 같은 기기·같은 룸·같은 종류는 한 번에 묶는다(사진 9장을 올려도 알림 하나).
+import type { Env } from './env';
+import { serviceRpc } from './supabase';
+import { sendPush, type PushSub } from './webpush';
+
+type Row = PushSub & {
+  id: string;
+  user_id: string;
+  kind: 'new_post' | 'reaction' | 'comment' | 'expiring' | 'joined';
+  room_id: string;
+  room_name: string;
+  post_id: string | null;
+  actor_name: string | null;
+  record_date: string | null;
+  emoji: string | null;
+  comment: string | null;
+};
+export type PushMessage = { title: string; body: string; url: string; tag: string };
+
+/** 묶인 알림 하나의 문구(제목 = 룸 이름) */
+export function messageOf(group: Row[]): PushMessage {
+  const n = group[0];
+  const actor = n.actor_name ?? '누군가';
+  const actors = [...new Set(group.map((g) => g.actor_name ?? '누군가'))];
+  const who = actors.length > 1 ? `${actor}님 외 ${actors.length - 1}명이` : `${actor}님이`;
+  const tag = `${n.kind}-${n.room_id}`;
+  const room = `/room/${n.room_id}`;
+  if (n.kind === 'new_post') {
+    const body = group.length > 1 ? `${who} 사진 ${group.length}장을 올렸어요` : `${who} 사진을 올렸어요`;
+    return { title: n.room_name, body, url: group.length > 1 || !n.post_id ? room : `/post/${n.post_id}`, tag };
+  }
+  if (n.kind === 'reaction') {
+    const body = group.length > 1 ? `${who} 내 사진에 반응을 남겼어요` : n.emoji ? `${who} 내 사진에 ${n.emoji}를 남겼어요` : `${who} 내 사진에 반응을 남겼어요`;
+    return { title: n.room_name, body, url: n.post_id ? `/post/${n.post_id}` : room, tag };
+  }
+  if (n.kind === 'comment') {
+    const last = group[group.length - 1];
+    const text = last.comment ? `: ${last.comment.length > 60 ? last.comment.slice(0, 60) + '…' : last.comment}` : '';
+    const body = group.length > 1 ? `${who} 댓글 ${group.length}개를 남겼어요${text}` : `${who} 댓글을 남겼어요${text}`;
+    return { title: n.room_name, body, url: last.post_id ? `/post/${last.post_id}` : room, tag };
+  }
+  if (n.kind === 'joined') return { title: n.room_name, body: `${who} 들어왔어요`, url: room, tag };
+  // expiring
+  const d = n.record_date ?? '';
+  return {
+    title: n.room_name,
+    body: `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))} 사진이 내일 새벽 4시에 사라져요`,
+    url: d ? `${room}?date=${d}` : room,
+    tag: `${tag}-${d}`,
+  };
+}
+
+export async function sendPending(env: Env) {
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
+  const rows = await serviceRpc<Row[]>(env, 'push_pending');
+  if (!rows.length) return;
+  const groups = new Map<string, Row[]>();
+  for (const r of rows) {
+    const k = `${r.endpoint} ${r.room_id} ${r.kind} ${r.kind === 'expiring' ? r.record_date : ''}`;
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  const vapid = { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.PUSH_SUBJECT };
+  const gone: string[] = [];
+  let sent = 0;
+  let failed = 0;
+  const list = [...groups.values()];
+  for (let i = 0; i < list.length; i += 20) {
+    await Promise.all(
+      list.slice(i, i + 20).map(async (g) => {
+        const msg = messageOf(g);
+        try {
+          const status = await sendPush(g[0], msg, vapid, { topic: msg.tag.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) });
+          if (status === 404 || status === 410) gone.push(g[0].endpoint);
+          else if (status >= 200 && status < 300) sent++;
+          else failed++;
+        } catch {
+          failed++;
+        }
+      }),
+    );
+  }
+  if (gone.length) await serviceRpc(env, 'push_drop', { p_endpoints: [...new Set(gone)] });
+  // 기록에는 숫자만(주소·내용을 남기지 않는다)
+  console.log('push', { sent, failed, gone: gone.length });
+}

@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { isSignedUp, signIn, useScenario } from '@/data/api';
+import { isRemote, isSignedUp, signIn, signInSocial, signOut, useScenario, useSuspended } from '@/data/api';
 
 import { Notice, notify, T, theme } from './kit';
 
@@ -24,7 +24,20 @@ export function SignInPanel({
 }) {
   const invert = theme.dark || onPhoto;
   const sc = useScenario();
+  const suspended = useSuspended();
   const [busy, setBusy] = useState(false);
+
+  // 카카오·구글: 진짜 서버 웹은 그 회사 로그인 화면으로 넘어간다(돌아오는 곳 /auth/callback이 약관·다음 화면을 정함)
+  async function social(provider: 'kakao' | 'google') {
+    setBusy(true);
+    try {
+      await signInSocial(provider, next);
+      if (!isRemote) router.replace({ pathname: '/onboarding/terms', params: { next } });
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '로그인하지 못했어요');
+      setBusy(false);
+    }
+  }
 
   async function go(asNew: boolean) {
     setBusy(true);
@@ -41,17 +54,25 @@ export function SignInPanel({
 
   return (
     <View style={{ gap: 12 }}>
+      {suspended && (
+        <Notice tone="warn">
+          이용이 제한된 계정이에요.{' '}
+          <Text onPress={signOut} style={{ textDecorationLine: 'underline' }}>
+            로그아웃
+          </Text>
+        </Notice>
+      )}
       {sc.signupLimited && <Notice tone="warn">지금은 새 가입을 잠시 받지 않고 있어요. 이미 가입한 분은 로그인할 수 있어요.</Notice>}
       <Pressable
         disabled={busy}
-        onPress={() => go(true)}
+        onPress={() => social('kakao')}
         style={({ pressed }) => [btn, { backgroundColor: '#FEE500', opacity: pressed || busy ? 0.7 : 1 }]}>
         <KakaoMark />
         <Text style={{ fontSize: 16, fontWeight: '600', color: 'rgba(0,0,0,0.85)' }}>카카오로 계속하기</Text>
       </Pressable>
       <Pressable
         disabled={busy}
-        onPress={() => go(true)}
+        onPress={() => social('google')}
         style={({ pressed }) => [btn, { backgroundColor: invert ? '#FFFFFF' : theme.text, opacity: pressed || busy ? 0.7 : 1 }]}>
         <Text style={{ fontSize: 18, fontWeight: '800', color: '#4285F4' }}>G</Text>
         <Text style={{ fontSize: 16, fontWeight: '600', color: invert ? '#16161A' : '#FFFFFF' }}>Google로 계속하기</Text>
@@ -70,7 +91,8 @@ export function SignInPanel({
 const btn = { height: 52, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 } as const;
 
 /** 카카오 말풍선 표시 (검정 말풍선) */
-function KakaoMark() {
+/** 카카오 말풍선 표시(카카오 로그인·카카오톡 공유 버튼) */
+export function KakaoMark() {
   return (
     <View style={{ width: 20, height: 18 }}>
       <View style={{ width: 20, height: 15, borderRadius: 10, backgroundColor: '#000' }} />

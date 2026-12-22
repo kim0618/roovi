@@ -81,7 +81,7 @@ ok(ri.status === 200 && ri.headers.get('content-type')?.startsWith('image/'), '�
 const riC = await C.w('/admin/report-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ report: report?.id }) });
 ok(riC.status === 403, '관리자 아닌 C 신고 사진 거부', String(riC.status));
 const log = await db.query("select count(*)::int n from private.admin_log where action = 'view_reported_image' and target = $1", [report?.id]);
-ok(log.rows[0].n >= 1, '열람 기록 남음', `${log.rows[0].n}건`);
+ok(log.rows[0].n === 0, '열람 기록은 남기지 않음(12/18 결정)', `${log.rows[0].n}건`);
 const us = await A.w('/admin/usage');
 const usj = await us.json();
 ok(us.status === 200 && usj.r2Bytes > 0, '관리자 사용량', JSON.stringify(usj));

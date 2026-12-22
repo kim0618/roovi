@@ -13,8 +13,11 @@ import { pushOnce } from '@/lib/nav';
  * 웹은 누른 그 순간에 파일 창을 열어야 하므로 선택 버튼 안에서 기다리지 않고 바로 연다.
  */
 
-/** anchor 'top' = 위쪽 제목 줄 버튼에서 열림(메뉴를 그 아래 오른쪽에), 기본은 아래 탭 + 위 가운데 */
-type Sheet = { open: boolean; title?: string; roomName?: string; anchor?: 'top'; onPick?: (uri: string) => void };
+/**
+ * anchor 'top' = 위쪽 제목 줄 버튼에서 열림(메뉴를 그 아래 오른쪽에), 'avatar' = 프로필 수정의 얼굴·룸 설정의 대표 사진 아래 가운데, 기본은 아래 탭 + 위 가운데
+ * onRemove가 있으면 맨 아래에 "사진 지우기"(프로필 사진)
+ */
+type Sheet = { open: boolean; title?: string; roomName?: string; anchor?: 'top' | 'avatar'; onPick?: (uri: string) => void; onRemove?: () => void };
 const sheet: { now: Sheet } = { now: { open: false } };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
@@ -76,6 +79,12 @@ export function openUploadSheet(opts: { roomId?: string; roomName?: string; titl
   }
   const onPick = opts.onPick ?? ((uri: string) => openUpload(uri, opts.roomId));
   sheet.now = { open: true, title: opts.title ?? '사진 올리기', roomName: opts.roomName, anchor: opts.anchor, onPick };
+  emit();
+}
+
+/** 프로필 사진 고르기: 하루 장수·룸 유무와 무관하게 연다 */
+export function openAvatarSheet(onPick: (uri: string) => void, onRemove?: () => void, title = '프로필 사진') {
+  sheet.now = { open: true, title, anchor: 'avatar', onPick, onRemove };
   emit();
 }
 

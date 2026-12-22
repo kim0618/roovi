@@ -10,7 +10,8 @@ import type { RecordDate } from '@/lib/day';
 import type { AppNotification, DevScenario, Invite, NotificationKind, Post, Report, Room, User } from '../types';
 import { supabase } from './client';
 import { DEV_LOGINS, WORKER_URL } from './config';
-import { preparePhoto } from './photo';
+import { finishOidc, oidcReady, startOidc, type SocialProvider } from './oidc';
+import { prepareAvatar, prepareCover, preparePhoto } from './photo';
 
 // ---------- 데이터 묶음 (mock.ts와 같은 이름·모양) ----------
 
@@ -38,7 +39,8 @@ export const remoteDb = {
   unseen: {} as Record<string, number>,
   /** 가입(이름·동의)을 마쳤는지. 로그인은 했지만 프로필이 없으면 false */
   hasProfile: false,
-  isAdmin: false,
+  /** 운영자가 이용을 정지한 계정(첫 화면에 안내만 띄우고 앱은 못 쓴다) */
+  suspended: false,
 };
 
 // ---------- 오류 문구 ----------
@@ -50,9 +52,11 @@ const MESSAGES: Record<string, string> = {
   upload_blocked: '지금은 사진을 올릴 수 없어요',
   signup_limited: '지금은 새 가입을 잠시 받지 않고 있어요. 잠시 뒤에 다시 시도해 주세요.',
   account_deleted: '탈퇴한 계정이에요. 같은 계정으로는 다시 가입할 수 없어요.',
+  rejoin_blocked: '탈퇴한 계정은 30일(이용 정지 중 탈퇴는 1년)이 지나야 다시 가입할 수 있어요.',
   under14: '만 14세 이상만 쓸 수 있어요.',
   terms_required: '약관에 동의해 주세요.',
   not_signed_in: '다시 로그인해 주세요.',
+  too_many_requests: '요청이 너무 많아요. 잠시 뒤 다시 해 주세요.',
   no_profile: '가입을 마쳐 주세요.',
   suspended: '이용이 제한된 계정이에요.',
   not_member: '룸을 찾을 수 없어요.',
@@ -106,19 +110,28 @@ const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) : 0);
 
 // ---------- 로그인 ----------
 
-const session = { userId: '', token: '' };
+const session = { userId: '', token: '', name: '' };
 
 // 화면의 "로그인함"(scenario.signedIn)은 가입(이름·동의)까지 마친 상태. 로그인만 하고 가입 전이면 첫 화면에 머문다
 function applySession(s: Session | null) {
   session.userId = s?.user.id ?? '';
   session.token = s?.access_token ?? '';
+  // 카카오 닉네임·구글 이름(로그인 때 받은 값). 처음 이름 칸의 기본값으로만 쓴다
+  const meta = (s?.user.user_metadata ?? {}) as { name?: unknown; full_name?: unknown };
+  session.name = String(meta.name ?? meta.full_name ?? '').trim();
   if (!s) {
     remoteDb.hasProfile = false;
+    remoteDb.suspended = false;
     remoteDb.scenario = { ...remoteDb.scenario, signedIn: false };
   }
 }
 
 let ready: Promise<void> | undefined;
+/** 서버에서 새로 받은 뒤 부른다(탭의 안 읽은 알림 숫자처럼 읽기 화면 밖에서 쓰는 값을 맞춘다) */
+let afterLoad: (() => void) | undefined;
+export function onLoaded(fn: () => void) {
+  afterLoad = fn;
+}
 /** 저장된 로그인 정보를 한 번 읽고, 바뀔 때마다 따라간다 */
 export function initAuth(onChange: () => void): Promise<void> {
   if (!ready) {
@@ -126,7 +139,14 @@ export function initAuth(onChange: () => void): Promise<void> {
       .getSession()
       .then(({ data }) => applySession(data.session))
       .then(() => sync(true))
-      .catch(() => undefined);
+      .catch(() => {
+        // 저장된 로그인은 있는데 켤 때 서버에 못 닿았으면(지하철 등) 로그인한 채로 둔다. 화면은 "연결이 끊겼어요"와 다시 시도를 보여 주고,
+        // 다시 닿으면 load()가 가입·정지 상태를 바로잡는다(12/18 사용자 "로그아웃할 때까지 로그인 유지")
+        if (session.userId) {
+          remoteDb.hasProfile = true;
+          remoteDb.scenario = { ...remoteDb.scenario, signedIn: true };
+        }
+      });
     supabase.auth.onAuthStateChange((_event, s) => {
       const before = session.userId;
       applySession(s);
@@ -154,6 +174,28 @@ export async function signIn(asNew: boolean, which = 0): Promise<void> {
   void asNew;
 }
 
+export type { SocialProvider } from './oidc';
+/** 소셜 로그인(웹): 카카오·구글 화면으로 넘어갔다가 /auth/callback으로 돌아온다(oidc.ts). 앱(네이티브)은 앱 출시 때 붙인다 */
+export async function signInSocial(provider: SocialProvider, next: string): Promise<void> {
+  if (Platform.OS !== 'web') throw new RemoteError('앱 로그인은 준비 중이에요.');
+  if (!oidcReady(provider)) throw new RemoteError('이 로그인은 준비 중이에요.');
+  await startOidc(provider, next);
+}
+
+/** /auth/callback: 돌아온 값으로 세션을 만든다. 갈 곳(next)을 돌려준다, 진행 중인 로그인이 없으면 null */
+export async function finishSocialSignIn(): Promise<string | null> {
+  if (Platform.OS !== 'web') return null;
+  const next = await finishOidc();
+  if (next === null) return null;
+  const { data } = await supabase.auth.getSession();
+  applySession(data.session);
+  invalidate();
+  return next;
+}
+
+/** 로그인 회사가 준 이름(처음 프로필 이름 칸의 기본값) */
+export const providerName = () => session.name;
+
 export async function signOut() {
   await supabase.auth.signOut();
   applySession(null);
@@ -163,6 +205,9 @@ export async function signOut() {
 /** 처음 가입(이름 + 14세·약관 확인). 확인 화면을 다 통과한 뒤에만 부른다 */
 export async function completeSignup(name: string) {
   await rpc('complete_signup', { p_name: name, p_over14: true, p_agree: true });
+  // 다음 동기화를 기다리지 않고 바로 가입한 사람으로 본다(가입 직후 룸 목록이 로그인 검사에 걸려 첫 화면으로 튕기지 않게)
+  remoteDb.hasProfile = true;
+  remoteDb.scenario = { ...remoteDb.scenario, signedIn: true };
   invalidate();
 }
 
@@ -171,6 +216,43 @@ export async function updateProfile(name: string) {
   await rpc('update_profile', { p_name: name });
   invalidate();
 }
+
+/** 프로필 사진 바꾸기(uri) · 지우기(null): 파일은 Worker가 검사해 받고 DB에 적는다 */
+export async function setAvatar(uri: string | null) {
+  if (uri) {
+    let body: Blob;
+    try {
+      body = await prepareAvatar(uri);
+    } catch {
+      throw toError('bad_size');
+    }
+    await worker('/avatar', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body });
+  } else await worker('/avatar', { method: 'DELETE' });
+  invalidate();
+}
+
+/** 룸 대표 사진 바꾸기(uri) · 지우기(null): 방장만(DB가 확인) */
+export async function setRoomCover(roomId: string, uri: string | null) {
+  const q = `?room=${encodeURIComponent(roomId)}`;
+  if (uri) {
+    let body: Blob;
+    try {
+      body = await prepareCover(uri);
+    } catch {
+      throw toError('bad_size');
+    }
+    await worker(`/cover${q}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body });
+  } else await worker(`/cover${q}`, { method: 'DELETE' });
+  invalidate();
+}
+
+// ---------- 알림 설정·웹 푸시 구독 (12/18) ----------
+
+export type NotifyPrefs = { new_post: boolean; reaction: boolean; expiring: boolean };
+export const getNotifyPrefs = () => rpc<NotifyPrefs>('get_notify_prefs');
+export const setNotifyPrefs = (p: NotifyPrefs) => rpc<void>('set_notify_prefs', { p_new_post: p.new_post, p_reaction: p.reaction, p_expiring: p.expiring });
+export const pushSubscribe = (endpoint: string, p256dh: string, auth: string) => rpc<void>('push_subscribe', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth });
+export const pushUnsubscribe = (endpoint: string) => rpc<void>('push_unsubscribe', { p_endpoint: endpoint });
 
 // ---------- 사진 주소 (Worker가 서명한 주소, 볼 때마다 Worker가 권한을 다시 확인) ----------
 
@@ -191,24 +273,47 @@ async function worker(path: string, init: RequestInit = {}) {
   return res;
 }
 
-/** 아직 서명 안 된(또는 곧 끝나는) 사진 주소를 한 번에 받아 둔다 */
-async function signPhotos(postIds: string[]) {
+/** 아직 서명 안 된(또는 곧 끝나는) 사진 주소를 한 번에 받아 둔다. 프로필 사진은 사진 판(v)이 바뀌어도 새로 받는다 */
+async function signPhotos(postIds: string[], users: { id: string; v: string }[] = [], rooms: { id: string; v: string }[] = []) {
   const soon = Date.now() + 60 * 60 * 1000;
   const need = postIds.filter((id) => (signed.get(id)?.exp ?? 0) < soon);
-  for (let i = 0; i < need.length; i += 500) {
-    const res = await worker('/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ posts: need.slice(i, i + 500) }) });
-    const out = (await res.json()) as { exp: number; urls: Record<string, string> };
+  const needUsers = users.filter((u) => {
+    const s = avatarSigned.get(u.id);
+    return !s || s.v !== u.v || s.exp < soon;
+  });
+  const needRooms = rooms.filter((r) => {
+    const s = coverSigned.get(r.id);
+    return !s || s.v !== r.v || s.exp < soon;
+  });
+  for (let i = 0; i < Math.max(need.length, needUsers.length, needRooms.length); i += 500) {
+    const res = await worker('/sign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ posts: need.slice(i, i + 500), users: needUsers.slice(i, i + 500), rooms: needRooms.slice(i, i + 500) }),
+    });
+    const out = (await res.json()) as { exp: number; urls: Record<string, string>; avatars?: Record<string, string>; covers?: Record<string, string> };
     for (const [id, url] of Object.entries(out.urls)) signed.set(id, { url, exp: out.exp * 1000 });
+    for (const [id, url] of Object.entries(out.avatars ?? {})) avatarSigned.set(id, { url, exp: out.exp * 1000, v: needUsers.find((u) => u.id === id)?.v ?? '' });
+    for (const [id, url] of Object.entries(out.covers ?? {})) coverSigned.set(id, { url, exp: out.exp * 1000, v: needRooms.find((r) => r.id === id)?.v ?? '' });
   }
 }
 
 export const photoOf = (postId: string) => signed.get(postId)?.url ?? '';
+
+const avatarSigned = new Map<string, { url: string; exp: number; v: string }>();
+const coverSigned = new Map<string, { url: string; exp: number; v: string }>();
+/** 프로필 사진 경로(avatars/<사용자>/<판>.jpg)에서 판만 */
+const avatarVersion = (key: unknown) => (typeof key === 'string' ? (/\/([0-9a-f]{32})\.jpg$/.exec(key)?.[1] ?? '') : '');
 
 // ---------- 한 번에 읽기 ----------
 
 type Row = Record<string, unknown>;
 let loadedAt = 0;
 let loading: Promise<void> | undefined;
+
+/** 마지막으로 서버에서 받은 지 얼마나 됐는지(ms). 앱이 다시 앞으로 나왔을 때 새로 받을지 정한다 */
+export const loadedAge = () => Date.now() - loadedAt;
+export const signedInId = () => session.userId;
 
 /** 다음 읽기 때 서버에서 다시 받게 한다 (쓰기 뒤에 부른다) */
 export function invalidate() {
@@ -227,27 +332,49 @@ export async function sync(force = false): Promise<void> {
   return loading;
 }
 
+/** 서버가 한 번에 주는 행 수(Supabase 기본 1000)에 잘리지 않게 끝까지 나눠 받는다. 정렬이 고정돼야 겹치거나 빠지지 않는다 */
+const PAGE = 1000;
+async function allRows(page: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: unknown }>) {
+  const rows: Row[] = [];
+  // 받는 사이 새 행이 앞에 끼면 다음 쪽에 같은 행이 또 온다: id가 있으면 한 번만
+  const seen = new Set<string>();
+  for (let from = 0; ; from += PAGE) {
+    const r = await page(from, from + PAGE - 1);
+    if (r.error) return { data: null, error: r.error };
+    for (const row of r.data ?? []) {
+      const id = row.id == null ? null : String(row.id);
+      if (id !== null && seen.has(id)) continue;
+      if (id !== null) seen.add(id);
+      rows.push(row);
+    }
+    if ((r.data?.length ?? 0) < PAGE) return { data: rows, error: null };
+  }
+}
+
 async function load() {
   const me = await rpc<{ id: string; name: string; color: string; photo_key: string | null; suspended: boolean; is_admin: boolean } | null>('get_me');
   remoteDb.hasProfile = !!me;
-  remoteDb.isAdmin = !!me?.is_admin;
-  remoteDb.scenario = { ...remoteDb.scenario, signedIn: !!me };
-  if (!me) {
+  remoteDb.suspended = !!me?.suspended;
+  remoteDb.scenario = { ...remoteDb.scenario, signedIn: !!me && !me.suspended };
+  if (!me || me.suspended) {
     loadedAt = Date.now();
     return;
   }
   const [rooms, posts, profiles, notes, blocks, picks, saves, reads, reports, upload] = await Promise.all([
     supabase.from('rooms').select('id,name,cover_color,cover_key,owner_id,created_at,room_members(user_id,joined_at,include_join_day,visible_from)'),
     // 보이는 7일치(RLS가 거름). 반응·댓글도 차단한 사람 것은 RLS가 뺀다
-    supabase
-      .from('posts')
-      .select('id,room_id,author_id,message,created_at,record_date,expires_at,reactions(user_id,emoji,created_at),comments(id,author_id,body,created_at)')
-      .order('created_at', { ascending: false })
-      .limit(3000),
+    allRows((from, to) =>
+      supabase
+        .from('posts')
+        .select('id,room_id,author_id,message,created_at,record_date,expires_at,reactions(user_id,emoji,created_at),comments(id,author_id,body,created_at)')
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to),
+    ),
     supabase.from('profiles').select('id,name,color,photo_key'),
     supabase.from('notifications').select('id,kind,room_id,post_id,actor_id,record_date,created_at,read_at').order('created_at', { ascending: false }).limit(200),
     supabase.from('blocks').select('blocked_id'),
-    supabase.from('story_picks').select('room_id,record_date,author_id,post_id'),
+    allRows((from, to) => supabase.from('story_picks').select('room_id,record_date,author_id,post_id').order('room_id').order('record_date').order('author_id').range(from, to)),
     supabase.from('story_saves').select('room_id,record_date'),
     supabase.from('room_reads').select('room_id,seen_at'),
     supabase.from('reports').select('id,post_id,reason,created_at,status'),
@@ -256,17 +383,30 @@ async function load() {
     throw toError(e);
   });
 
-  remoteDb.users = must(profiles as { data: Row[] | null; error: unknown }).map((p) => ({ id: String(p.id), name: String(p.name), color: String(p.color) }));
-  remoteDb.rooms = must(rooms as { data: Row[] | null; error: unknown }).map((r) => ({
+  const roomRows = must(rooms as { data: Row[] | null; error: unknown });
+  const postRows = must(posts as { data: Row[] | null; error: unknown });
+  const avatarUsers = must(profiles as { data: Row[] | null; error: unknown })
+    .map((p) => ({ id: String(p.id), v: avatarVersion(p.photo_key) }))
+    .filter((u) => u.v);
+  const coverRooms = roomRows.map((r) => ({ id: String(r.id), v: avatarVersion(r.cover_key) })).filter((r) => r.v);
+  await signPhotos(
+    postRows.map((p) => String(p.id)),
+    avatarUsers,
+    coverRooms,
+  );
+  remoteDb.rooms = roomRows.map((r) => ({
     id: String(r.id),
     name: String(r.name),
+    ...(avatarVersion(r.cover_key) && coverSigned.get(String(r.id)) ? { cover: coverSigned.get(String(r.id))!.url } : {}),
     coverColor: String(r.cover_color),
     ownerId: String(r.owner_id),
     createdAt: ms(r.created_at as string),
     members: ((r.room_members as Row[]) ?? []).map((m) => ({ userId: String(m.user_id), joinedAt: ms(m.joined_at as string), includeJoinDay: !!m.include_join_day })),
   }));
-  const postRows = must(posts as { data: Row[] | null; error: unknown });
-  await signPhotos(postRows.map((p) => String(p.id)));
+  remoteDb.users = must(profiles as { data: Row[] | null; error: unknown }).map((p) => {
+    const a = avatarVersion(p.photo_key) ? avatarSigned.get(String(p.id)) : undefined;
+    return { id: String(p.id), name: String(p.name), color: String(p.color), ...(a ? { photo: a.url } : {}) };
+  });
   remoteDb.posts = postRows.map((p) => {
     const byEmoji = new Map<string, string[]>();
     for (const r of (p.reactions as Row[]) ?? []) byEmoji.set(String(r.emoji), [...(byEmoji.get(String(r.emoji)) ?? []), String(r.user_id)]);
@@ -306,6 +446,7 @@ async function load() {
   remoteDb.quota = { used: upload.used, limit: upload.limit };
   remoteDb.scenario = { ...remoteDb.scenario, uploadBlocked: upload.blocked };
   loadedAt = Date.now();
+  afterLoad?.();
 }
 
 /** 알림 문구는 화면에서 만든다(서버에는 종류·대상만 있다) */
@@ -343,13 +484,28 @@ export async function toggleReaction(postId: string, emoji: string) {
 }
 
 export async function addComment(postId: string, text: string) {
-  must(await supabase.from('comments').insert({ post_id: postId, body: text }));
-  invalidate();
+  const row = must(await supabase.from('comments').insert({ post_id: postId, body: text }).select('id,created_at').single()) as unknown as Row;
+  // 전체를 다시 받으면 느린 연결에서 몇 초 걸려 보낸 댓글이 늦게 뜬다(12/21 운영 시험): 받은 행을 바로 붙이고 지금 읽은 것으로 친다
+  const post = remoteDb.posts.find((x) => x.id === postId);
+  if (post && session.userId) {
+    post.comments = [...post.comments, { id: String(row.id), authorId: session.userId, text, createdAt: ms(row.created_at as string) }];
+    loadedAt = Date.now();
+  } else invalidate();
 }
 
 export async function deleteComment(commentId: string) {
   must(await supabase.from('comments').delete().eq('id', commentId));
   invalidate();
+}
+
+/** 내 사진 한 줄 고치기: 고친 값을 바로 반영(다시 받기 없이) */
+export async function editPost(postId: string, message: string) {
+  await rpc('edit_post', { p_post: postId, p_message: message });
+  const post = remoteDb.posts.find((x) => x.id === postId);
+  if (post) {
+    post.message = message.trim();
+    loadedAt = Date.now();
+  } else invalidate();
 }
 
 export async function deletePost(postId: string) {
@@ -375,8 +531,10 @@ export async function unblockUser(userId: string) {
 }
 
 export async function markStorySaved(roomId: string, date: RecordDate) {
-  const r = await supabase.from('story_saves').insert({ room_id: roomId, record_date: date });
-  // 이미 저장 표시가 있으면(중복) 그대로 둔다
+  // 이미 저장 표시가 있으면 그대로 둔다(ON CONFLICT DO NOTHING: 409를 내지 않아 브라우저 오류 기록에도 안 남는다)
+  const r = await supabase
+    .from('story_saves')
+    .upsert({ room_id: roomId, record_date: date }, { onConflict: 'user_id,room_id,record_date', ignoreDuplicates: true });
   if (r.error && (r.error as { code?: string }).code !== '23505') throw toError(r.error);
   invalidate();
 }
@@ -387,6 +545,8 @@ export async function setStoryPick(roomId: string, date: RecordDate, userId: str
 }
 
 export async function markRoomSeen(roomId: string) {
+  // 로그인 없이 룸 주소로 들어오면 첫 화면으로 넘어가기 전에 한 번 불린다. 로그인 정보가 없으면 보내지 않는다
+  if (!(await supabase.auth.getSession()).data.session) return;
   await rpc('mark_room_seen', { p_room: roomId });
   invalidate();
 }
@@ -539,43 +699,12 @@ export async function joinByInvite(token: string): Promise<string> {
   return id;
 }
 
-// ---------- 관리자 ----------
-
-export async function getAdmin() {
-  return rpc<{
-    users: number;
-    active_today: number;
-    active_rooms: number;
-    settings: { upload_blocked: boolean; signup_limited: boolean };
-    reports: { id: string; post_id: string | null; reason: string; created_at: string; reporter: string | null; author: string | null; author_id: string | null }[];
-  }>('admin_overview');
-}
-
-/** R2 저장량(Worker가 DB의 파일 크기 합으로 센다, 관리자만) */
-export async function getUsage(): Promise<{ r2Bytes: number; r2LimitBytes: number }> {
-  return (await worker('/admin/usage')).json() as Promise<{ r2Bytes: number; r2LimitBytes: number }>;
-}
-
-/** 신고된 사진 열람: 열 때마다 서버에 기록이 남는다. 사진은 Worker가 관리자 확인 뒤 보낸다 */
-export async function adminReportImageUrl(reportId: string): Promise<string> {
-  const res = await worker('/admin/report-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ report: reportId }) });
-  const blob = await res.blob();
-  return URL.createObjectURL(blob);
-}
-
-export async function resolveReport(id: string, action: 'keep' | 'remove') {
-  await rpc('admin_resolve_report', { p_report: id, p_action: action });
-  invalidate();
-}
-
-export async function setSwitch(name: 'upload_blocked' | 'signup_limited', on: boolean) {
-  await rpc('admin_set_switch', { p_name: name, p_on: on });
-  invalidate();
-}
-
 // ---------- 계정 삭제 (Worker만: DB 정리 → 로그인 계정 삭제) ----------
 
 export async function deleteAccount() {
   await worker('/account', { method: 'DELETE' });
-  await signOut();
+  // 계정이 이미 서버에서 지워져 서버 로그아웃은 403이 난다: 이 기기의 로그인만 지운다(12/18 5명 시험)
+  await supabase.auth.signOut({ scope: 'local' });
+  applySession(null);
+  invalidate();
 }

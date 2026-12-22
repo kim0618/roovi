@@ -1,5 +1,4 @@
 import { createClient } from '@supabase/supabase-js';
-import { Platform } from 'react-native';
 
 import { authStorage } from './authStorage';
 import { SUPABASE_KEY, SUPABASE_URL } from './config';
@@ -10,7 +9,7 @@ export const supabase = createClient(SUPABASE_URL || 'http://localhost', SUPABAS
     storage: authStorage,
     persistSession: true,
     autoRefreshToken: true,
-    // 웹은 소셜 로그인 뒤 주소에 붙어 오는 세션을 읽는다
-    detectSessionInUrl: Platform.OS === 'web',
+    // 소셜 로그인은 oidc.ts가 직접 처리한다(Supabase 로그인 화면을 거치지 않음). 주소의 code·error를 Supabase가 가로채지 않게 끈다
+    detectSessionInUrl: false,
   },
 });

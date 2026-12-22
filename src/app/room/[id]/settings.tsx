@@ -1,15 +1,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image } from 'expo-image';
 
-import { deleteRoom, getRoom, kickMember, leaveRoom, meId, renameRoom, transferOwner, useQuery } from '@/data/api';
-import { Avatar, confirmAsk, ErrorBox, Loading, Screen, theme } from '@/ui/kit';
+import { deleteRoom, getRoom, kickMember, leaveRoom, meId, renameRoom, setRoomCover, transferOwner, useQuery } from '@/data/api';
+import { Avatar, confirmAsk, ErrorBox, Loading, notify, Screen, theme } from '@/ui/kit';
+import { openAvatarSheet } from '@/lib/startUpload';
 import { pushOnce } from '@/lib/nav';
 
 /**
  * 룸 설정 (12/15)
- * - 맨 위 룸 이름을 크게(방장은 눌러서 바로 고침, 바뀌면 [저장])
+ * - 12/22 맨 위 대표 사진(둥근 사각형, 사람 얼굴과 구분): 방장이 누르면 촬영·앨범·지우기, 고르면 바로 올림. 초대 카드·올리기의 보낼 룸·홈 카드(사진 없을 때)에 쓰임
+ * - 그 아래 룸 이름을 크게(방장은 눌러서 바로 고침, 바뀌면 [저장])
  * - 멤버: 맨 위 "초대하기" 줄, 그 아래 얼굴·이름·방장 표시. 방장은 멤버 줄 오른쪽 ⋯ 를 누르면 [방장 넘기기] [내보내기]가 펼쳐짐
  * - 맨 아래 나가기·삭제는 빨간 글자 줄로만(큰 버튼 없음). 7일 설명은 "7일 안내" 화면에 있으므로 여기선 뺌
  */
@@ -18,6 +21,7 @@ export default function RoomSettings() {
   const q = useQuery(() => getRoom(id), [id]);
   const [name, setName] = useState<string>();
   const [openMember, setOpenMember] = useState<string>();
+  const [coverBusy, setCoverBusy] = useState(false);
 
   if (q.loading) return <Screen title="룸 설정">{<Loading />}</Screen>;
   if (q.error || !q.data) return <Screen title="룸 설정">{<ErrorBox message={q.error ?? ''} />}</Screen>;
@@ -29,8 +33,46 @@ export default function RoomSettings() {
   // 혼자 남은 방장은 나갈 곳이 없으니 나가기 줄을 숨기고 삭제만 둔다
   const soloOwner = isOwner && members.length <= 1;
 
+  const changeCover = async (uri: string | null) => {
+    setCoverBusy(true);
+    try {
+      await setRoomCover(id, uri);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '바꾸지 못했어요');
+    } finally {
+      setCoverBusy(false);
+    }
+  };
+
   return (
     <Screen title="룸 설정">
+      {/* 대표 사진 */}
+      <View style={st.coverWrap}>
+        <Pressable
+          disabled={!isOwner || coverBusy}
+          onPress={() => openAvatarSheet((uri) => changeCover(uri), room.cover ? () => changeCover(null) : undefined, '대표 사진')}
+          accessibilityRole={isOwner ? 'button' : 'image'}
+          accessibilityLabel={isOwner ? '대표 사진 바꾸기' : '대표 사진'}>
+          <View style={[st.cover, { backgroundColor: room.cover ? theme.fill : room.coverColor }]}>
+            {room.cover ? (
+              <Image source={{ uri: room.cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+            ) : (
+              <Text style={st.coverInitial}>{room.name.slice(0, 1)}</Text>
+            )}
+            {coverBusy && (
+              <View style={[StyleSheet.absoluteFill, st.coverBusy]}>
+                <ActivityIndicator color="#fff" />
+              </View>
+            )}
+          </View>
+          {isOwner && (
+            <View style={st.badge}>
+              <Ionicons name="camera" size={15} color={theme.text} />
+            </View>
+          )}
+        </Pressable>
+      </View>
+
       {/* 룸 이름 */}
       <View style={st.nameBox}>
         {isOwner ? (
@@ -141,6 +183,23 @@ export default function RoomSettings() {
 }
 
 const st = StyleSheet.create({
+  coverWrap: { alignItems: 'center', paddingTop: 12 },
+  cover: { width: 96, height: 96, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  coverInitial: { color: '#3B2F27', fontSize: 38, fontWeight: '800' },
+  coverBusy: { backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
+  badge: {
+    position: 'absolute',
+    right: -6,
+    bottom: -6,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.dark ? '#2c2b31' : theme.fill,
+    borderWidth: 2,
+    borderColor: theme.bg,
+  },
   nameBox: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line },
   name: { flex: 1, color: theme.text, fontSize: 24, fontWeight: '800', letterSpacing: -0.5, paddingVertical: 6 },
   save: { height: 32, paddingHorizontal: 14, borderRadius: 16, backgroundColor: theme.primary, justifyContent: 'center' },

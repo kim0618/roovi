@@ -46,7 +46,6 @@ const SCREENS: [string, string, string][] = [
   ['기타', '7일 안내', '/settings/about-7days'],
   ['기타', '약관·방침', '/settings/legal'],
   ['기타', '계정 삭제', '/settings/delete-account'],
-  ['관리자', '관리자 화면', '/admin'],
 ];
 
 /** 개발용: 화면 목록과 상태 전환 */
