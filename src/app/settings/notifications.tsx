@@ -4,17 +4,10 @@ import { Platform, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { getNotifyPrefs, removePushSubscription, savePushSubscription, setNotifyPrefs, type NotifyPrefs } from '@/data/api';
 import { disablePush, enablePush, pushState, syncPush, type PushState } from '@/lib/push';
+import { pushWhy } from '@/lib/pushHelp';
 import { notify, Screen, theme } from '@/ui/kit';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
-
-/** 켤 수 없을 때만 이유 한 줄 */
-const WHY: Partial<Record<PushState, string>> = {
-  install: '아이폰은 사파리 공유 버튼에서 "홈 화면에 추가"를 하고, 홈 화면의 roovi로 열면 켤 수 있어요. (iOS 16.4 이상)',
-  inapp: '카카오톡 안에서는 알림을 켤 수 없어요. 크롬(아이폰은 사파리)으로 열어 주세요.',
-  blocked: '이 브라우저에서 roovi 알림이 차단돼 있어요. 주소창 왼쪽 사이트 설정에서 알림을 허용해 주세요.',
-  unsupported: '이 브라우저는 알림을 받을 수 없어요.',
-};
 
 /**
  * 알림 설정 (12/15 모양, 12/18 웹 푸시): 맨 위 "폰 알림"(이 기기로 받기), 아래 종류별 스위치 세 줄(서버에 저장)
@@ -82,7 +75,7 @@ export default function NotificationSettings() {
               />
             </View>
           </View>
-          {push && WHY[push] && <Text style={st.note}>{WHY[push]}</Text>}
+          {push && pushWhy(push) && <Text style={st.note}>{pushWhy(push)}</Text>}
         </View>
       )}
       <View style={st.group}>

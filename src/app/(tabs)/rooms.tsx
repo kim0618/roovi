@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { getRooms, now, useQuery, useUploadLock, type RoomSummary } from '@/data/api';
@@ -12,6 +12,7 @@ import { pushOnce } from '@/lib/nav';
 import { refreshRoomWidget } from '@/widget/update';
 import { installAsked, installWay, markInstallAsked } from '@/lib/install';
 import { openInstallGuide } from '@/ui/InstallGuide';
+import { PushAsk } from '@/ui/PushAsk';
 
 /**
  * 홈 = 룸 목록 (12/14, 실제 앱 조사 뒤 다시 정함)
@@ -29,6 +30,11 @@ export default function Rooms() {
   }, [q.data]);
   // 웹: 처음 한 번 "홈 화면에 추가" 안내(12/21). 브라우저의 설치 창 신호가 늦게 올 수 있어 잠깐 기다렸다가 고른다
   const listed = !!q.data;
+  // 알림 묻는 카드는 홈 화면 추가 창이 뜨는 첫 방문엔 쉬고 다음부터(창 두 개가 한꺼번에 묻지 않게)
+  const [installFirst] = useState(() => {
+    const way = installWay();
+    return way !== 'installed' && way !== 'none' && !installAsked();
+  });
   useEffect(() => {
     if (!listed || installAsked()) return;
     const t = setTimeout(() => {
@@ -51,6 +57,7 @@ export default function Rooms() {
       )}
       {!!q.data?.length && (
         <View style={{ gap: 14 }}>
+          <PushAsk ready={!installFirst} />
           {q.data.map((r) => (
             <RoomCard key={r.room.id} r={r} />
           ))}

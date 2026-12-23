@@ -31,6 +31,8 @@ if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getEle
 if (Platform.OS === 'web' && typeof document !== 'undefined') {
   const vp = document.querySelector('meta[name="viewport"]');
   if (vp && !/interactive-widget/.test(vp.getAttribute('content') ?? '')) vp.setAttribute('content', `${vp.getAttribute('content')}, interactive-widget=resizes-content`);
+  // 12/23 Expo 기본 틀이 lang="en"이라 크롬이 "영어 페이지를 번역할까요?"를 띄움(설치한 앱에서도). 배포본은 deploy-web.sh가 파일에서 바꾸고, 여기선 개발 서버용
+  document.documentElement.lang = 'ko';
 }
 
 // 브라우저 포커스 테두리(흰 줄): 손·마우스로 누를 땐 안 보이게, Tab·방향키로 옮길 때만 보이게.

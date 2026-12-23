@@ -12,6 +12,10 @@ export async function disablePush(_remove: (endpoint: string) => Promise<unknown
   return 'unsupported';
 }
 export async function syncPush(_save: Save) {}
+export function neverAsked(): boolean {
+  return false;
+}
+export const isAndroid = () => false;
 export async function currentEndpoint(): Promise<string | null> {
   return null;
 }

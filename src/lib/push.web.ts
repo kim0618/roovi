@@ -66,6 +66,13 @@ export async function syncPush(save: Save) {
   await save(s.endpoint, s.p256dh, s.auth).catch(() => {});
 }
 
+/** 브라우저가 아직 한 번도 묻지 않았는지(묻는 카드는 이때만 띄운다. 허용해 놓고 설정에서 끈 사람은 다시 조르지 않는다) */
+export function neverAsked(): boolean {
+  return supported() && Notification.permission === 'default';
+}
+
+export const isAndroid = () => /Android/i.test(navigator.userAgent);
+
 export async function currentEndpoint(): Promise<string | null> {
   return (await current().catch(() => null))?.endpoint ?? null;
 }

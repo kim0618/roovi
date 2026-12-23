@@ -28,6 +28,9 @@ if grep -rqE 'roovi\.test|sb_secret_[A-Za-z0-9]|postgres(ql)?://|localhost:87[0-
   exit 1
 fi
 grep -rq "$WORKER_URL" "$OUT" || { echo 'Worker 주소가 배포본에 없습니다' >&2; exit 1; }
+# Expo 기본 틀은 <html lang="en"> → 크롬이 영어로 알고 번역 창을 띄운다(12/23). 한국어로 바꾼다
+sed -i 's/<html lang="en">/<html lang="ko">/' "$OUT/index.html"
+grep -q '<html lang="ko">' "$OUT/index.html" || { echo 'index.html 언어를 ko로 못 바꿨습니다' >&2; exit 1; }
 # 웹 푸시(12/18): 서비스 워커·manifest가 있고 VAPID 공개 키가 들어갔는지
 VAPID=$(grep '^EXPO_PUBLIC_VAPID_PUBLIC_KEY=' .env | cut -d= -f2-)
 [ -f "$OUT/sw.js" ] && [ -f "$OUT/manifest.json" ] || { echo 'sw.js·manifest.json이 배포본에 없습니다' >&2; exit 1; }
