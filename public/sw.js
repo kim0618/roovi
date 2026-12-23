@@ -29,14 +29,37 @@ self.addEventListener('notificationclick', (e) => {
   if (url.origin !== self.location.origin) return;
   e.waitUntil(
     (async () => {
-      const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      const open = wins.find((w) => new URL(w.url).origin === self.location.origin);
+      // 열려 있는 roovi 화면이 있으면 그 화면을 쓴다(새 탭을 만들지 않는다). 최근에 본 화면이 앞에 온다.
+      const wins = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter(
+        (w) => new URL(w.url).origin === self.location.origin,
+      );
+      const open = wins.find((w) => w.focused) || wins.find((w) => w.visibilityState === 'visible') || wins[0];
       if (open) {
-        await open.focus();
+        await open.focus().catch(() => {});
+        // 앱 안에서 화면만 바꾸라고 알린다(페이지를 다시 불러오지 않아 빠르다). 답이 없으면 주소를 바꾼다.
+        if (await askApp(open, url.pathname + url.search)) return;
         if ('navigate' in open) await open.navigate(url.href).catch(() => {});
         return;
       }
+      // 크롬이 꺼져 있던 경우: 브라우저에서는 새 탭, 홈 화면에 추가한 앱이면 앱 창으로 열린다
       await self.clients.openWindow(url.href);
     })(),
   );
 });
+
+function askApp(client, path) {
+  return new Promise((resolve) => {
+    const ch = new MessageChannel();
+    const t = setTimeout(() => resolve(false), 1500);
+    ch.port1.onmessage = () => {
+      clearTimeout(t);
+      resolve(true);
+    };
+    try {
+      client.postMessage({ type: 'roovi-open', path }, [ch.port2]);
+    } catch (_) {
+      clearTimeout(t);
+      resolve(false);
+    }
+  });
+}

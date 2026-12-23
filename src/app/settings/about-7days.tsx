@@ -2,11 +2,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ComponentProps } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { now } from '@/data/api';
+import { addDays, dayNumber, shortLabel, visibleDates } from '@/lib/day';
 import { Screen, theme } from '@/ui/kit';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
 
-const DAYS = [10, 11, 12, 13, 14, 15, 16];
 const POINTS: { icon: Icon; text: string }[] = [
   { icon: 'moon-outline', text: '하루는 새벽 4시에 시작해요. 새벽 3시 59분에 올린 사진은 전날 기록이에요.' },
   { icon: 'trash-outline', text: '사라진 기록은 서버에서 지워지고 다시 볼 수 없어요.' },
@@ -16,23 +17,25 @@ const POINTS: { icon: Icon; text: string }[] = [
 
 /**
  * 7일 안내 (12/15): 말로 늘어놓지 않고 7칸 띠 하나로 먼저 보여 준다
- * - 12/10 ~ 12/16 일곱 칸, 맨 왼쪽(가장 오래된 날)은 루비 "12/17 새벽 4시에 사라져요", 맨 오른쪽은 오늘
+ * - 오늘까지 일곱 칸(12/22 고정 예시 10~16일 → 실제 오늘 기준), 맨 왼쪽(가장 오래된 날)은 루비 "M/D 새벽 4시에 사라져요", 맨 오른쪽은 오늘
  * - 그 아래 선 아이콘 + 한 줄씩 4개
  */
 export default function About7Days() {
+  const days = [...visibleDates(now())].reverse();
+  const oldest = days[0];
   return (
     <Screen title="사진은 언제 사라지나요?">
       <Text style={st.lead}>오늘을 포함한 최근 7일만 보여요</Text>
       <View style={{ gap: 8 }}>
         <View style={st.strip}>
-          {DAYS.map((d, i) => (
-            <View key={d} style={[st.cell, i === 0 && st.cellOld, i === DAYS.length - 1 && st.cellToday]}>
-              <Text style={[st.cellText, i === 0 && { color: theme.primaryText }, i === DAYS.length - 1 && { color: theme.text, fontWeight: '800' }]}>{d}</Text>
+          {days.map((d, i) => (
+            <View key={d} style={[st.cell, i === 0 && st.cellOld, i === days.length - 1 && st.cellToday]}>
+              <Text style={[st.cellText, i === 0 && { color: theme.primaryText }, i === days.length - 1 && { color: theme.text, fontWeight: '800' }]}>{dayNumber(d)}</Text>
             </View>
           ))}
         </View>
         <View style={st.legend}>
-          <Text style={[st.legendText, { color: theme.primaryText }]}>12/10 기록은 12/17 새벽 4시에 사라져요</Text>
+          <Text style={[st.legendText, { color: theme.primaryText }]}>{`${shortLabel(oldest)} 기록은 ${shortLabel(addDays(oldest, 7))} 새벽 4시에 사라져요`}</Text>
           <Text style={st.legendText}>오늘</Text>
         </View>
       </View>

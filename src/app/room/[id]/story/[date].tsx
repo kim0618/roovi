@@ -3,10 +3,10 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getStory, markStorySaved, meId, setStoryPick, useQuery } from '@/data/api';
+import { getStory, markStorySaved, meId, useQuery } from '@/data/api';
 import { formatTime, shortLabel, weekdayOf } from '@/lib/day';
 import { ErrorBox, goBack, Loading, Screen, theme } from '@/ui/kit';
 import { StoryCanvas } from '@/ui/StoryCanvas';
@@ -17,7 +17,8 @@ import { fileName, savePhoto, saveStoryImage, saveZip, tellSaved } from '@/lib/s
  * - 첫 장 = 그날 모음(저장·공유될 9:16 이미지 그대로), 다음 장부터 사람마다 대표 사진을 화면 가득
  * - 위: 장 수만큼 진행 막대, 룸 이름·날짜, 닫기
  * - 오른쪽을 누르거나 왼쪽으로 밀면 다음 장, 왼쪽을 누르거나 오른쪽으로 밀면 이전 장
- * - 아래: 사람 장이면 이름·시각·한 줄, 2장 이상 올린 사람이면 대표 사진 바꾸기, 맨 아래 저장 버튼
+ * - 아래: 사람 장이면 이름·시각·한 줄, 맨 아래 저장 버튼
+ * - 사람마다 사진은 올린 사람이 고른 것(사진 ⋯ "오늘의 STORY로"), 안 골랐으면 자동 (12/22: 보는 사람이 바꾸던 것 뺌)
  * 저장되는 이미지는 StoryCanvas(폴라로이드, 인스타용 위·아래 빈자리 포함), 근거 docs/08-sns-research.md
  */
 const WHITE_SUB = 'rgba(255,255,255,0.72)';
@@ -32,7 +33,6 @@ export default function Story() {
   const { id, date } = useLocalSearchParams<{ id: string; date: string }>();
   const q = useQuery(() => getStory(id, date), [id, date]);
   const [page, setPage] = useState(0);
-  const [picking, setPicking] = useState(false);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const total = (q.data?.entries.length ?? 0) + 1;
   // 옆으로 밀기: 가로로 움직이기 시작하면 부모가 가져가서(안쪽 누르기 영역은 취소됨) 손을 뗄 때 넘긴다
@@ -44,7 +44,6 @@ export default function Story() {
           if (Math.abs(g.dx) < 40) return;
           markSwipe();
           setPage((p) => Math.min(total - 1, Math.max(0, p + (g.dx < 0 ? 1 : -1))));
-          setPicking(false);
         },
       }),
     [total],
@@ -59,7 +58,6 @@ export default function Story() {
   const go = (i: number) => {
     if (i < 0 || i >= count || justSwiped()) return;
     setPage(i);
-    setPicking(false);
   };
 
   return (
@@ -123,7 +121,7 @@ export default function Story() {
         </View>
       </SafeAreaView>
 
-      {/* 아래: 지금 장 설명 + 대표 사진 바꾸기 + 저장 */}
+      {/* 아래: 지금 장 설명 + 저장 */}
       <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.75)']} style={st.bottomShade} pointerEvents="none" />
       <SafeAreaView edges={['bottom']} style={st.bottom} pointerEvents="box-none">
         <View style={{ gap: 4 }} pointerEvents="none">
@@ -137,33 +135,10 @@ export default function Story() {
           ) : null}
         </View>
 
-        {member && member.choices.length > 1 && (
-          <View style={{ gap: 8 }}>
-            <Pressable onPress={() => setPicking(!picking)} accessibilityRole="button" accessibilityLabel={`${member.user.name} 대표 사진 바꾸기`} style={st.pickPill}>
-              <Ionicons name="images-outline" size={14} color="#FFFFFF" />
-              <Text style={st.pickText}>대표 사진 바꾸기 · {member.choices.length}장</Text>
-            </Pressable>
-            {picking && (
-              <>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                  {member.choices.map((c) => {
-                    const picked = c.id === member.pick.id;
-                    return (
-                      <Pressable key={c.id} onPress={() => setStoryPick(id, date, member.user.id, c.id)} accessibilityRole="button" accessibilityLabel={picked ? '지금 대표 사진' : '이 사진으로 바꾸기'} style={[st.choice, { borderColor: picked ? theme.primaryText : 'rgba(255,255,255,0.3)' }]}>
-                        <Image source={{ uri: c.photo }} contentFit="cover" style={{ width: '100%', height: '100%', borderRadius: 9 }} />
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </>
-            )}
-          </View>
-        )}
-
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Pressable
             onPress={async () => {
-              const files = s.entries.flatMap((e) => e.choices.map((p, i) => ({ url: p.photo, name: fileName('roovi', s.room.name, date, nameOf(e.user.id, e.user.name), String(i + 1)) })));
+              const files = s.entries.flatMap((e) => e.choices.map((p, i) => ({ url: p.photo, name: fileName('roovi', s.room.name, date, e.user.name, String(i + 1)) })));
               tellSaved(await saveZip(files, fileName('roovi', s.room.name, date)), `사진 ${files.length}장을 저장했어요`);
             }} accessibilityRole="button" style={[st.btn, st.btnGhost]}>
             <Text style={st.btnText}>하루치 전체 저장</Text>
@@ -171,9 +146,10 @@ export default function Story() {
           <Pressable
             onPress={async () => {
               const ok = member
-                ? await savePhoto(member.pick.photo, fileName('roovi', s.room.name, date, nameOf(member.user.id, member.user.name)))
+                ? await savePhoto(member.pick.photo, fileName('roovi', s.room.name, date, member.user.name))
                 : await saveStoryImage(
-                    s.entries.map((e) => ({ id: e.user.id, name: nameOf(e.user.id, e.user.name), photo: e.pick.photo })),
+                    // 12/22 밖으로 나가는 이미지·파일 이름에는 "나" 대신 실제 이름(친구에게 보내도 누군지 알게). 앱 화면은 "나" 그대로
+                    s.entries.map((e) => ({ id: e.user.id, name: e.user.name, photo: e.pick.photo })),
                     s.room.name,
                     date,
                     fileName('roovi', s.room.name, date, 'STORY'),
@@ -207,9 +183,6 @@ const st = StyleSheet.create({
   who: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
   whoTime: { color: WHITE_SUB, fontSize: 13, fontWeight: '400' },
   msg: { color: '#FFFFFF', fontSize: 15 },
-  pickPill: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.16)' },
-  pickText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
-  choice: { width: 56, height: 56, borderRadius: 12, borderWidth: 2, padding: 1 },
   btn: { flex: 1, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   btnGhost: { backgroundColor: 'rgba(255,255,255,0.14)' },
   btnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },

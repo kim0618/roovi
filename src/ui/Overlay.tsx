@@ -11,7 +11,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useBackToClose } from "@/lib/backClose";
-import { closeConfirm, closeSheet, useOverlay } from "@/lib/overlay";
+import { closeConfirm, closeSheet, toastLift, useOverlay } from "@/lib/overlay";
 import { theme } from "@/ui/kit";
 
 const native = Platform.OS !== "web";
@@ -28,7 +28,10 @@ export function Overlay() {
         <Panel onClose={closeConfirm}>
           {(dismiss) => (
             <>
-              <Text style={st.message}>{confirm.message}</Text>
+              <View style={st.ask}>
+                <Text style={st.title}>{confirm.title}</Text>
+                {confirm.message ? <Text style={st.message}>{confirm.message}</Text> : null}
+              </View>
               <View style={{ gap: 8, paddingHorizontal: 16, paddingBottom: 4 }}>
                 <Pressable
                   // 창을 닫는 뒤로 기록 되돌리기가 끝난 뒤에 실행(실행이 화면을 옮겨도 취소되지 않게)
@@ -129,6 +132,8 @@ function Panel({
 /** 아래쪽(탭 위)에 잠깐 뜨는 띠 */
 function Toast({ message }: { message: string }) {
   const insets = useSafeAreaInsets();
+  // 아래 버튼이 있는 화면이면 그 위로 (뜰 때 한 번 잰다)
+  const [lift] = useState(() => toastLift());
   const [t] = useState(() => new Animated.Value(0));
   useEffect(() => {
     Animated.sequence([
@@ -153,7 +158,7 @@ function Toast({ message }: { message: string }) {
       style={[
         st.toast,
         {
-          bottom: insets.bottom + 86,
+          bottom: Math.max(insets.bottom + 86, lift + 12),
           opacity: t,
           transform: [
             {
@@ -198,14 +203,19 @@ const st = StyleSheet.create({
     backgroundColor: RULE,
     marginBottom: 10,
   },
-  message: {
+  ask: { gap: 6, paddingHorizontal: 24, paddingTop: 6, paddingBottom: 18 },
+  title: {
     color: theme.text,
-    fontSize: 15,
+    fontSize: 16,
+    fontWeight: "700",
     lineHeight: 22,
     textAlign: "center",
-    paddingHorizontal: 24,
-    paddingTop: 6,
-    paddingBottom: 18,
+  },
+  message: {
+    color: theme.sub,
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: "center",
   },
   btn: {
     height: 48,

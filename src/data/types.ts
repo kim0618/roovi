@@ -40,6 +40,8 @@ export type Post = {
   comments: Comment[];
   deleted?: boolean;
   reported?: boolean;
+  /** 올린 사람이 그날 STORY 사진으로 고른 것 (12/22) */
+  storyPick?: boolean;
 };
 
 export type Invite = {

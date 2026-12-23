@@ -131,6 +131,7 @@ function route() {
   if (hash.startsWith('#/r/')) return reportView(hash.slice(4));
   if (hash === '#/members') return membersView();
   if (hash === '#/reports') return reportsView();
+  if (hash === '#/feedback') return feedbackView();
   if (hash === '#/stats') return statsView();
   if (hash === '#/rooms') return roomsView();
   if (hash.startsWith('#/room/')) return roomView(hash.slice(7));
@@ -145,6 +146,9 @@ function header(tab) {
   // 신고 탭 옆에 처리할 건수(같은 사진은 하나로). 화면을 그린 뒤 채운다
   const reportsTab = nav('#/reports', '신고', tab === 'reports');
   rpc('admin_open_reports').then((n) => { if (n > 0) reportsTab.append(h('span', { class: 'dotcount' }, String(n))); }).catch(() => {});
+  // 의견 탭 옆에 안 읽은 수
+  const feedbackTab = nav('#/feedback', '의견', tab === 'feedback');
+  if (tab !== 'feedback') rpc('admin_new_feedback').then((n) => { if (n > 0) feedbackTab.append(h('span', { class: 'dotcount' }, String(n))); }).catch(() => {});
   return h('header', {},
     h('div', { class: 'bar' },
       h('div', { class: 'row', style: 'gap:22px' },
@@ -153,7 +157,8 @@ function header(tab) {
         reportsTab,
         nav('#/members', '회원', tab === 'members'),
         nav('#/rooms', '룸', tab === 'rooms'),
-        nav('#/stats', '통계', tab === 'stats')),
+        nav('#/stats', '통계', tab === 'stats'),
+        feedbackTab),
       h('div', { class: 'row', style: 'gap:14px' },
         h('button', { class: 'plain', onclick: route }, '새로 고침'),
         h('button', { class: 'plain', onclick: passwordView }, '비밀번호'),
@@ -490,6 +495,29 @@ async function membersView() {
 }
 
 // ---------- 룸 (베타 동안 관리자 사진 보기) ----------
+
+// ---------- 의견 (12/22): 이용자가 보낸 기능 요청·의견. 열면 모두 읽음으로, 이번에 처음 본 것은 "새 의견" ----------
+async function feedbackView() {
+  let list;
+  try {
+    list = await rpc('admin_feedback', { p_limit: 300 });
+  } catch (e) {
+    return failView(e);
+  }
+  app.replaceChildren(
+    header('feedback'),
+    h('div', { class: 'toolbar' }, h('h2', { class: 'title' }, '의견', h('span', { class: 'count' }, String(list.length)))),
+    list.length === 0
+      ? empty('아직 없어요')
+      : h('div', { class: 'list' }, list.map((f) =>
+          h('div', { class: 'fb' },
+            h('div', { class: 'grow' },
+              h('div', {}, f.name ? h('a', { href: `#/m/${f.user_id}` }, h('b', {}, f.name)) : h('span', { class: 'faint' }, '탈퇴한 사람'), !f.read_at && h('span', { class: 'tag' }, '새 의견')),
+              h('p', { class: 'fbody' }, f.body)),
+            h('span', { class: 'small faint when' }, ago(f.created_at))))),
+  );
+  if (list.some((f) => !f.read_at)) rpc('admin_feedback_seen').catch(() => {});
+}
 
 async function roomsView() {
   let rooms;

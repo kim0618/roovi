@@ -7,7 +7,7 @@ import { isValidElement, useEffect, useRef, useState, type ComponentProps, type 
 import { ActivityIndicator, Animated, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { showConfirm, showToast } from '@/lib/overlay';
+import { registerToastLift, showConfirm, showToast } from '@/lib/overlay';
 import { NETWORK_ERROR, refetch } from '@/data/api';
 import type { User } from '@/data/types';
 
@@ -56,8 +56,9 @@ export function notify(message: string) {
   showToast(message);
 }
 
-export function confirmAsk(message: string, onYes: () => void, yesLabel = '확인') {
-  showConfirm({ message, onYes, yesLabel });
+/** 12/22 확인 창은 모두 질문 한 줄(title) + 필요하면 설명(message) */
+export function confirmAsk(title: string, message: string | undefined, onYes: () => void, yesLabel = '확인') {
+  showConfirm({ title, message, onYes, yesLabel });
 }
 
 // ---------- 화면 틀 ----------
@@ -159,6 +160,7 @@ export function Screen({
   footer,
   tab,
   refresh,
+  overlay,
 }: {
   /** 제목 자리에 로고를 보여 준다 (홈) */
   brand?: boolean;
@@ -174,6 +176,8 @@ export function Screen({
   tab?: string;
   /** 당겨서 새로 고침 */
   refresh?: boolean;
+  /** 본문 위에 떠 있는 것(⋯ 메뉴 등): 머리 바로 아래 칸 전체를 덮는 자리에 그린다 */
+  overlay?: ReactNode;
 }) {
   const ref = useRef<ComponentRef<typeof ScrollView>>(null);
   useTabTop(tab, ref);
@@ -181,10 +185,16 @@ export function Screen({
   // 아래 입력줄·단추는 아이폰 홈 막대·안드로이드 아래 가로줄 위에 둔다. 자판이 떠 있으면 자판 바로 위라 그 여백은 뺀다
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardShown();
-  const footerBottom = keyboard ? 16 : Math.max(16, insets.bottom + 8);
+  const webKb = useWebKeyboardInset();
+  const footerBottom = keyboard || webKb ? 16 + webKb : Math.max(16, insets.bottom + 8);
   // 아이폰 카드 모양 창(올리기 화면)처럼 화면 맨 위에서 시작하지 않으면, 자판 피하기가 그만큼 덜 올린다: 내려온 만큼 보정
   const rootRef = useRef<ComponentRef<typeof View>>(null);
   const [winY, setWinY] = useState(0);
+  // 아래 버튼 칸 높이를 안내 띠에 알려 줘서 띠가 버튼을 가리지 않게
+  const [lift] = useState(() => registerToastLift());
+  useEffect(() => () => {
+    lift.clear();
+  }, [lift]);
   return (
     <SafeAreaView
       ref={rootRef}
@@ -228,10 +238,35 @@ export function Screen({
       ) : (
         <View style={{ flex: 1 }}>{children}</View>
       )}
-      {footer && <View style={[s.footer, { paddingBottom: footerBottom }]}>{footer}</View>}
+      {overlay && <View style={StyleSheet.absoluteFill} pointerEvents="box-none">{overlay}</View>}
+      {footer && <View style={[s.footer, { paddingBottom: footerBottom }]} onLayout={(e) => lift.set(e.nativeEvent.layout.height)}>{footer}</View>}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
+}
+
+/**
+ * 웹에서 자판이 가린 높이. 안드로이드 크롬은 아래 설정(interactive-widget)으로 화면이 줄어 0이 되고,
+ * 그 설정을 모르는 브라우저(아이폰 사파리 등)는 자판이 화면을 덮기만 해서 아래 버튼이 가려진다(12/22 여러 명 시험): 그만큼 버튼 칸을 올린다
+ */
+function useWebKeyboardInset() {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const f = () => {
+      const covered = Math.round(window.innerHeight - vv.height - vv.offsetTop);
+      // 주소창이 줄었다 늘었다 하는 정도(수십 px)는 자판이 아니다
+      setInset(covered > 120 ? covered : 0);
+    };
+    vv.addEventListener('resize', f);
+    vv.addEventListener('scroll', f);
+    return () => {
+      vv.removeEventListener('resize', f);
+      vv.removeEventListener('scroll', f);
+    };
+  }, []);
+  return inset;
 }
 
 /** 앱에서 자판이 떠 있는가(웹은 늘 false) */
@@ -455,11 +490,31 @@ export function Avatar({ user, size = 36, ring }: { user: User; size?: number; r
 }
 
 export function Photo({ uri, ratio = 4 / 5, radius = 12, style }: { uri?: string; ratio?: number; radius?: number; style?: object }) {
+  // 받는 동안은 회색 칸이 숨 쉬듯 깜빡인다(빈 칸이 그대로면 "사진이 없는" 것처럼 보였음, 12/23). 사진 주소가 바뀌면 다시 받는 중
+  const [loadedUri, setLoadedUri] = useState<string>();
+  const loading = !!uri && loadedUri !== uri;
   return (
     <View style={[{ width: '100%', aspectRatio: ratio, borderRadius: radius, overflow: 'hidden', backgroundColor: theme.fill }, style]}>
-      {uri && <Image source={{ uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" transition={150} />}
+      {loading && <Pulse />}
+      {uri && <Image source={{ uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" transition={150} onLoad={() => setLoadedUri(uri)} onError={() => setLoadedUri(uri)} />}
     </View>
   );
+}
+
+/** 사진 받는 동안 칸 전체를 천천히 밝혔다 어둡게(불러오는 중 회색 틀과 같은 박자) */
+function Pulse() {
+  const [a] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(a, { toValue: 1, duration: 800, useNativeDriver: Platform.OS !== 'web' }),
+        Animated.timing(a, { toValue: 0, duration: 800, useNativeDriver: Platform.OS !== 'web' }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [a]);
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)', opacity: a }]} />;
 }
 
 export function RoomCover({ uri, color, size = 52 }: { uri?: string; color: string; size?: number }) {

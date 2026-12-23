@@ -29,7 +29,6 @@ export const remoteDb = {
   notifications: [] as AppNotification[],
   reports: [] as Report[],
   blocked: [] as string[],
-  storyPicks: {} as Record<string, string>,
   seenRooms: [] as string[],
   storySaves: {} as Record<string, true>,
   scenario: { signedIn: false, uploadBlocked: false, signupLimited: false, networkError: false, dailyLimitReached: false } as DevScenario,
@@ -77,6 +76,7 @@ const MESSAGES: Record<string, string> = {
   too_many_comments: '댓글을 너무 빨리 남기고 있어요. 잠시 뒤에 다시 시도해 주세요.',
   too_many_reactions: '잠시 뒤에 다시 시도해 주세요.',
   too_many_reports: '오늘은 신고를 더 할 수 없어요.',
+  too_many_feedback: '의견은 하루 5번까지 보낼 수 있어요. 내일 다시 보내 주세요.',
   already_reported: '이미 신고한 사진이에요',
   own_post: '내 사진은 신고할 수 없어요.',
   message_too_long: '한 줄은 80자까지 쓸 수 있어요.',
@@ -197,9 +197,10 @@ export async function finishSocialSignIn(): Promise<string | null> {
 export const providerName = () => session.name;
 
 export async function signOut() {
-  await supabase.auth.signOut();
+  // 이 기기에서 먼저 로그아웃 상태로: 서버 로그아웃이 끝나기 전에 첫 화면이 옛 로그인으로 데이터를 받다 401이 나던 것(12/22 전체 시험)
   applySession(null);
   invalidate();
+  await supabase.auth.signOut();
 }
 
 /** 처음 가입(이름 + 14세·약관 확인). 확인 화면을 다 통과한 뒤에만 부른다 */
@@ -327,6 +328,8 @@ export async function sync(force = false): Promise<void> {
     return;
   }
   if (!force && Date.now() - loadedAt < 1500) return;
+  // 반응을 서버에 맞추는 중엔 다시 받지 않는다(받은 옛 상태가 방금 누른 화면을 덮어 깜빡이지 않게)
+  if (!force && reactJobs.size) return;
   if (loading) return loading;
   loading = load().finally(() => (loading = undefined));
   return loading;
@@ -360,13 +363,13 @@ async function load() {
     loadedAt = Date.now();
     return;
   }
-  const [rooms, posts, profiles, notes, blocks, picks, saves, reads, reports, upload] = await Promise.all([
+  const [rooms, posts, profiles, notes, blocks, saves, reads, reports, upload] = await Promise.all([
     supabase.from('rooms').select('id,name,cover_color,cover_key,owner_id,created_at,room_members(user_id,joined_at,include_join_day,visible_from)'),
     // 보이는 7일치(RLS가 거름). 반응·댓글도 차단한 사람 것은 RLS가 뺀다
     allRows((from, to) =>
       supabase
         .from('posts')
-        .select('id,room_id,author_id,message,created_at,record_date,expires_at,reactions(user_id,emoji,created_at),comments(id,author_id,body,created_at)')
+        .select('id,room_id,author_id,message,created_at,record_date,expires_at,story_pick,reactions(user_id,emoji,created_at),comments(id,author_id,body,created_at)')
         .order('created_at', { ascending: false })
         .order('id')
         .range(from, to),
@@ -374,7 +377,6 @@ async function load() {
     supabase.from('profiles').select('id,name,color,photo_key'),
     supabase.from('notifications').select('id,kind,room_id,post_id,actor_id,record_date,created_at,read_at').order('created_at', { ascending: false }).limit(200),
     supabase.from('blocks').select('blocked_id'),
-    allRows((from, to) => supabase.from('story_picks').select('room_id,record_date,author_id,post_id').order('room_id').order('record_date').order('author_id').range(from, to)),
     supabase.from('story_saves').select('room_id,record_date'),
     supabase.from('room_reads').select('room_id,seen_at'),
     supabase.from('reports').select('id,post_id,reason,created_at,status'),
@@ -417,6 +419,7 @@ async function load() {
       photo: photoOf(String(p.id)),
       message: String(p.message ?? ''),
       createdAt: ms(p.created_at as string),
+      storyPick: !!p.story_pick,
       reactions: [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds })),
       comments: ((p.comments as Row[]) ?? [])
         .map((c) => ({ id: String(c.id), authorId: String(c.author_id), text: String(c.body), createdAt: ms(c.created_at as string) }))
@@ -424,9 +427,6 @@ async function load() {
     };
   });
   remoteDb.blocked = must(blocks as { data: Row[] | null; error: unknown }).map((b) => String(b.blocked_id));
-  remoteDb.storyPicks = Object.fromEntries(
-    must(picks as { data: Row[] | null; error: unknown }).map((x) => [`${x.room_id}:${x.record_date}:${session.userId}:${x.author_id}`, String(x.post_id)]),
-  );
   remoteDb.storySaves = Object.fromEntries(must(saves as { data: Row[] | null; error: unknown }).map((x) => [`${x.room_id}:${x.record_date}`, true as const]));
   remoteDb.reports = must(reports as { data: Row[] | null; error: unknown }).map((r) => ({
     id: String(r.id),
@@ -474,13 +474,78 @@ function noteOf(n: Row): AppNotification {
 
 // ---------- 쓰기 ----------
 
-export async function toggleReaction(postId: string, emoji: string) {
-  const mine = remoteDb.posts.find((p) => p.id === postId)?.reactions.find((r) => r.emoji === emoji)?.userIds.includes(session.userId);
-  const q = mine
-    ? supabase.from('reactions').delete().eq('post_id', postId).eq('user_id', session.userId).eq('emoji', emoji)
-    : supabase.from('reactions').insert({ post_id: postId, emoji });
-  must(await q);
-  invalidate();
+/**
+ * 반응: 누르는 순간 화면을 바꾸고(기다리지 않음), 서버에는 사진마다 한 줄로 "마지막으로 원한 상태"만 맞춘다.
+ * 빠르게 여러 번 눌러도 요청이 겹치지 않는다(12/22 여러 명 시험: 이모지 5번 연타 → 409 오류·최종 상태 틀림).
+ * 하트는 따로, 이모지는 한 사람이 하나: 다른 이모지를 켜면 내 예전 이모지는 끈다(DB 트리거와 같은 규칙)
+ */
+const reactWant = new Map<string, Map<string, boolean>>(); // 사진 → 이모지 → 원하는 상태
+const reactSent = new Map<string, Map<string, boolean>>(); // 사진 → 이모지 → 서버에 있는 상태
+const reactJobs = new Map<string, Promise<void>>();
+
+function setMine(post: Post, emoji: string, on: boolean) {
+  const me = session.userId;
+  let r = post.reactions.find((x) => x.emoji === emoji);
+  if (!r) {
+    r = { emoji, userIds: [] };
+    post.reactions = [...post.reactions, r];
+  }
+  r.userIds = on ? (r.userIds.includes(me) ? r.userIds : [...r.userIds, me]) : r.userIds.filter((u) => u !== me);
+  post.reactions = post.reactions.filter((x) => x.userIds.length > 0);
+}
+
+export function toggleReaction(postId: string, emoji: string): Promise<void> {
+  const post = remoteDb.posts.find((p) => p.id === postId);
+  if (!post || !session.userId) return Promise.resolve();
+  const want = reactWant.get(postId) ?? new Map<string, boolean>();
+  const sent = reactSent.get(postId) ?? new Map<string, boolean>();
+  reactWant.set(postId, want);
+  reactSent.set(postId, sent);
+  const mineOf = (e: string) => !!post.reactions.find((r) => r.emoji === e)?.userIds.includes(session.userId);
+  // 서버 상태를 처음 알게 되는 이모지는 지금 화면 상태가 곧 서버 상태
+  for (const r of post.reactions) if (!sent.has(r.emoji) && mineOf(r.emoji)) sent.set(r.emoji, true);
+  if (!sent.has(emoji)) sent.set(emoji, false);
+  const on = !mineOf(emoji);
+  if (on && emoji !== '❤️')
+    for (const r of [...post.reactions])
+      if (r.emoji !== '❤️' && r.emoji !== emoji && mineOf(r.emoji)) {
+        setMine(post, r.emoji, false);
+        want.set(r.emoji, false);
+      }
+  setMine(post, emoji, on);
+  want.set(emoji, on);
+  loadedAt = Date.now();
+  const running = reactJobs.get(postId);
+  if (running) return running;
+  const job = (async () => {
+    try {
+      for (;;) {
+        const diff = [...want].filter(([e, v]) => sent.get(e) !== v);
+        if (!diff.length) break;
+        // 끄기를 먼저 보내야 "이모지 하나" 규칙에 걸리지 않는다
+        const [e, v] = diff.find(([, x]) => !x) ?? diff[0];
+        const r = v
+          ? await supabase.from('reactions').insert({ post_id: postId, emoji: e })
+          : await supabase.from('reactions').delete().eq('post_id', postId).eq('user_id', session.userId).eq('emoji', e);
+        // 이미 있음(23505)은 원한 상태가 이미 서버에 있다는 뜻
+        if (r.error && !(v && (r.error as { code?: string }).code === '23505')) throw toError(r.error);
+        sent.set(e, v);
+        if (v && e !== '❤️') for (const k of [...sent.keys()]) if (k !== e && k !== '❤️') sent.set(k, false);
+      }
+      loadedAt = Date.now();
+    } catch (err) {
+      // 실패하면 서버 상태로 다시 받아 화면을 바로잡는다
+      invalidate();
+      throw err;
+    } finally {
+      // 다 맞췄으면 기억을 비운다(다음에 누를 땐 그때 받은 화면 상태가 곧 서버 상태)
+      reactJobs.delete(postId);
+      reactWant.delete(postId);
+      reactSent.delete(postId);
+    }
+  })();
+  reactJobs.set(postId, job);
+  return job;
 }
 
 export async function addComment(postId: string, text: string) {
@@ -493,9 +558,22 @@ export async function addComment(postId: string, text: string) {
   } else invalidate();
 }
 
-export async function deleteComment(commentId: string) {
-  must(await supabase.from('comments').delete().eq('id', commentId));
-  invalidate();
+/** 댓글 지우기: 화면에서 먼저 빼고(서버 응답 동안 지운 댓글이 남아 있던 것, 12/23) 서버에 보낸다. 실패하면 다시 받아 되돌린다 */
+export function deleteComment(commentId: string): Promise<void> {
+  const post = remoteDb.posts.find((p) => p.comments.some((c) => c.id === commentId));
+  if (post) {
+    post.comments = post.comments.filter((c) => c.id !== commentId);
+    loadedAt = Date.now();
+  }
+  return (async () => {
+    try {
+      must(await supabase.from('comments').delete().eq('id', commentId));
+      loadedAt = Date.now();
+    } catch (e) {
+      invalidate();
+      throw e;
+    }
+  })();
 }
 
 /** 내 사진 한 줄 고치기: 고친 값을 바로 반영(다시 받기 없이) */
@@ -520,6 +598,10 @@ export async function reportPost(postId: string, reason: string) {
   return roomId;
 }
 
+export async function sendFeedback(body: string) {
+  await rpc('send_feedback', { p_body: body });
+}
+
 export async function blockUser(userId: string) {
   await rpc('block_user', { p_user: userId });
   invalidate();
@@ -539,8 +621,8 @@ export async function markStorySaved(roomId: string, date: RecordDate) {
   invalidate();
 }
 
-export async function setStoryPick(roomId: string, date: RecordDate, userId: string, postId: string) {
-  must(await supabase.from('story_picks').upsert({ room_id: roomId, record_date: date, author_id: userId, post_id: postId }, { onConflict: 'user_id,room_id,record_date,author_id' }));
+export async function setStoryPost(postId: string) {
+  await rpc('set_story_post', { p_post: postId });
   invalidate();
 }
 
@@ -567,8 +649,29 @@ export async function uploadPost(photo: string, roomIds: string[], message: stri
   const rows = await rpc<{ image_id: string; r2_key: string }[]>('reserve_upload', { p_rooms: roomIds, p_message: message });
   const imageId = rows[0]?.image_id;
   if (!imageId) throw new RemoteError('잠시 뒤에 다시 시도해 주세요.');
-  await worker(`/upload?image=${encodeURIComponent(imageId)}`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file.body });
-  invalidate();
+  const res = await worker(`/upload?image=${encodeURIComponent(imageId)}`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file.body });
+  const postIds = ((await res.json().catch(() => ({}))) as { posts?: string[] }).posts ?? [];
+  // 올린 사진을 바로 보여 준다: 전체 다시 받기(느린 폰에서 3~5초, 그동안 빈 룸이 보여 실패한 줄 앎, 12/22 에뮬레이터 시험)를
+  // 기다리지 않고 방금 만든 사진 행만 받아 붙인다. 사진은 기기의 원본 미리보기로 먼저 보이고 다음 다시 받기 때 서버 주소로 바뀐다
+  // (사진 표의 image_id 칸은 앱이 못 읽으므로 Worker가 돌려준 게시물 번호로 받는다)
+  const made = postIds.length ? await supabase.from('posts').select('id,room_id,author_id,message,created_at').in('id', postIds) : null;
+  if (!made || made.error || !made.data?.length) {
+    invalidate();
+    return;
+  }
+  const fresh: Post[] = (made.data as Row[]).map((p) => ({
+    id: String(p.id),
+    roomId: String(p.room_id),
+    authorId: String(p.author_id),
+    photo,
+    message: String(p.message ?? ''),
+    createdAt: ms(p.created_at as string),
+    reactions: [],
+    comments: [],
+  }));
+  const ids = new Set(fresh.map((p) => p.id));
+  remoteDb.posts = [...fresh, ...remoteDb.posts.filter((p) => !ids.has(p.id))];
+  loadedAt = Date.now();
 }
 
 export async function createRoom(name: string): Promise<string> {

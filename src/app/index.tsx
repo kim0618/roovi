@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { Redirect } from 'expo-router';
+import { Redirect, useLocalSearchParams } from 'expo-router';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,6 +30,9 @@ function measure(node: Node | null, set: (r: Rect) => void) {
 
 export default function Home() {
   const sc = useScenario();
+  // 로그인 안 된 채로 룸 같은 화면에 왔다가 여기로 보내졌으면, 로그인 뒤 그 화면으로(앱 안 주소만)
+  const { next: rawNext } = useLocalSearchParams<{ next?: string }>();
+  const next = rawNext && /^\/(?!\/)/.test(rawNext) && !rawNext.startsWith('/onboarding') ? rawNext : undefined;
   const insets = useSafeAreaInsets();
   const [playing, setPlaying] = useState(!introPlayed);
   const [logo] = useState(() => new Animated.Value(introPlayed ? 1 : 0));
@@ -48,7 +51,7 @@ export default function Home() {
     Animated.timing(show, { toValue: 1, duration: 480, delay: 260, useNativeDriver: native }).start();
   }, [playing, show]);
 
-  if (sc.signedIn) return <Redirect href="/rooms" />;
+  if (sc.signedIn) return <Redirect href={(next ?? '/rooms') as never} />;
 
   // 이름 글씨 자리를 재야 해서 위로 올라오는 움직임 없이 나타나기만 한다
   const rise = { opacity: show };
@@ -83,7 +86,7 @@ export default function Home() {
             <Text style={{ fontSize: 15, color: 'rgba(255,255,255,0.85)' }}>우리들의 일주일</Text>
           </Animated.View>
           <Animated.View pointerEvents={playing ? 'none' : 'box-none'} style={[{ gap: 14 }, rise]}>
-            <SignInPanel onPhoto devLogin={false} />
+            <SignInPanel onPhoto devLogin={false} next={next} />
             <Pressable onPress={() => pushOnce('/settings/legal')} style={{ alignSelf: 'center' }}>
               <T small faint>
                 이용약관·개인정보처리방침

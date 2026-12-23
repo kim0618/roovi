@@ -19,7 +19,7 @@ const INK = '#3B2F27';
  * - 크림색 종이 안에 사진, 사진 아래 여백에 한 줄을 손글씨로. 카드마다 아주 살짝 기울기가 다르다
  * - 올린 사람·시각은 사진 왼쪽 위 알약
  * - 반응은 종이 밖 아래 한 줄: 왼쪽 반응한 얼굴, 오른쪽 하트 + 내가 고른 이모지 + 이모지 고르기 + 댓글.
- *   이모지 6개를 늘어놓지 않고 하트 하나만, 나머지는 웃는 얼굴 버튼을 누르면 위로 펼쳐진다
+ *   하트는 따로, 이모지는 한 사람이 하나(12/22): 고른 이모지 칸은 많아야 하나, 다른 이모지를 고르면 바꿔 끼운다
  * - 하트 숫자는 안 보여 준다(10명 룸이라 인기 숫자보다 "누가"가 궁금하다). 얼굴마다 그 사람이 남긴 이모지를 작게 붙이고, 5명부터 +N
  * - 그 아래 최근 댓글 한 줄(이름 + 내용). 누르면 사진 상세
  * room을 주면(홈) 알약에 룸 이름을 붙이고 시각은 "2시간 전"
@@ -27,7 +27,7 @@ const INK = '#3B2F27';
 export function PostCard({ p, room }: { p: Post; room?: { id: string; name: string; isPersonal: boolean } }) {
   const author = userById(p.authorId);
   const reactors = [...new Set(p.reactions.flatMap((r) => r.userIds))];
-  // 그 사람이 남긴 이모지(여러 개면 하트가 아닌 쪽을 먼저: 하트보다 고른 이모지가 더 많은 걸 말해 준다)
+  // 그 사람이 남긴 반응(하트와 이모지를 둘 다 남겼으면 이모지: 하트보다 더 많은 걸 말해 준다)
   const emojiOf = (u: string) => {
     const mineList = p.reactions.filter((r) => r.userIds.includes(u)).map((r) => r.emoji);
     return mineList.find((e) => e !== '❤️') ?? mineList[0];
@@ -36,7 +36,7 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
   const nameOf = (u: string) => (u === meId() ? '나' : userById(u).name);
   const mine = (e: string) => !!p.reactions.find((r) => r.emoji === e)?.userIds.includes(meId());
   const heart = mine('❤️');
-  const myOthers = MORE.filter(mine);
+  const myOther = MORE.find(mine);
   const [picking, setPicking] = useState(false);
   // 카드마다 기울기를 조금씩 다르게 (id로 정해서 다시 그려도 같은 각도)
   const tilt = ([...p.id].reduce((a, c) => a + c.charCodeAt(0), 0) % 5) * 0.3 - 0.6;
@@ -79,11 +79,11 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
         <Burst on={heart} onPress={() => toggleReaction(p.id, '❤️')} hitSlop={6} accessibilityLabel={heart ? '좋아요 취소' : '좋아요'} style={st.icon}>
           <Ionicons name={heart ? 'heart' : 'heart-outline'} size={24} color={heart ? theme.primaryText : theme.text} />
         </Burst>
-        {myOthers.map((e) => (
-          <Burst key={e} on onPress={() => toggleReaction(p.id, e)} hitSlop={4} accessibilityLabel={`${e} 반응 취소`} style={st.icon}>
-            <Text style={{ fontSize: 20 }}>{e}</Text>
+        {myOther && (
+          <Burst key={myOther} on onPress={() => toggleReaction(p.id, myOther)} hitSlop={4} accessibilityLabel={`${myOther} 반응 취소`} style={st.icon}>
+            <Text style={{ fontSize: 20 }}>{myOther}</Text>
           </Burst>
-        ))}
+        )}
         <Pressable onPress={() => setPicking((v) => !v)} hitSlop={6} accessibilityRole="button" accessibilityLabel="반응 고르기" style={st.icon}>
           <Ionicons name={picking ? 'close' : 'happy-outline'} size={23} color={theme.text} />
         </Pressable>

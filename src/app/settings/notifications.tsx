@@ -4,7 +4,7 @@ import { Platform, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { getNotifyPrefs, removePushSubscription, savePushSubscription, setNotifyPrefs, type NotifyPrefs } from '@/data/api';
 import { disablePush, enablePush, pushState, syncPush, type PushState } from '@/lib/push';
-import { Screen, theme } from '@/ui/kit';
+import { notify, Screen, theme } from '@/ui/kit';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
 
@@ -48,7 +48,10 @@ export default function NotificationSettings() {
     if (!prefs) return;
     const next = { ...prefs, [k]: v };
     setPrefs(next);
-    setNotifyPrefs(next).catch(() => setPrefs(prefs));
+    setNotifyPrefs(next).catch((e: unknown) => {
+      setPrefs(prefs);
+      notify(e instanceof Error ? e.message : '저장하지 못했어요');
+    });
   };
 
   const rows: { icon: Icon; label: string; desc: string; k: keyof NotifyPrefs }[] = [

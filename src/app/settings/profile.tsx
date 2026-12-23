@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { getMe, setAvatar, updateProfile, useQuery } from '@/data/api';
@@ -18,6 +18,7 @@ export default function EditProfile() {
   // undefined = 그대로, null = 지우기, 문자열 = 새로 고른 사진
   const [pick, setPick] = useState<string | null>();
   const [busy, setBusy] = useState(false);
+  const faceRef = useRef<ComponentRef<typeof View>>(null);
   if (!q.data) return <Screen title="프로필 수정">{<Loading />}</Screen>;
   const me = q.data;
   const value = name ?? me.name;
@@ -46,12 +47,14 @@ export default function EditProfile() {
       }>
       <View style={st.wrap}>
         <Pressable
-          onPress={() => openAvatarSheet(setPick, photo ? () => setPick(null) : undefined)}
+          onPress={() => openAvatarSheet(setPick, photo ? () => setPick(null) : undefined, undefined, faceRef.current)}
           accessibilityRole="button"
           accessibilityLabel="프로필 사진 바꾸기">
+          <View ref={faceRef}>
           <Avatar user={{ ...me, name: value.trim() || ' ', photo }} size={96} />
           <View style={st.badge}>
             <Ionicons name="camera" size={15} color={theme.text} />
+          </View>
           </View>
         </Pressable>
         <TextInput

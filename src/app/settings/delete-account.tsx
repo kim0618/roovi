@@ -21,7 +21,7 @@ export default function DeleteAccount() {
   return (
     <Screen
       title="계정 삭제"
-      footer={<Btn label="계정 삭제" kind="danger" disabled={!ok} onPress={() => confirmAsk('정말 삭제할까요? 되돌릴 수 없어요.', () => {
+      footer={<Btn label="계정 삭제" kind="danger" disabled={!ok} onPress={() => confirmAsk('계정을 삭제할까요?', '되돌릴 수 없어요.', () => {
               deleteAccount().then(
                 () => router.replace('/'),
                 (e: unknown) => notify(e instanceof Error ? e.message : '잠시 뒤에 다시 시도해 주세요.'),

@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { getStories, markStorySaved, meId, now, useQuery, type StoryListItem } from '@/data/api';
+import { getStories, markStorySaved, now, useQuery, type StoryListItem } from '@/data/api';
 import { dayTitle, formatExpiry, isLastDay } from '@/lib/day';
 import { fileName, saveStoryImage, tellSaved } from '@/lib/save';
 import { Collage, Empty, ErrorBox, Screen, Skeleton, T, theme } from '@/ui/kit';
@@ -46,13 +46,13 @@ export default function Stories() {
               )}
               {last && (
                 <T small numberOfLines={1} style={{ color: theme.primaryText, fontWeight: '600', flexShrink: 1 }}>
-                  {narrow ? formatExpiry(items[0].expiresAt) : `${dayTitle(date, now())} · ${formatExpiry(items[0].expiresAt)}`}
+                  {narrow ? `${formatExpiry(items[0].expiresAt)}까지` : `${dayTitle(date, now())} 기록 · ${formatExpiry(items[0].expiresAt)}까지`}
                 </T>
               )}
             </View>
             <View style={st.grid}>
               {items.map((s) => (
-                <StoryTile key={s.room.id} s={s} urgent={last} />
+                <StoryTile key={s.room.id} s={s} urgent={last} wide={items.length === 1} />
               ))}
             </View>
           </View>
@@ -62,11 +62,12 @@ export default function Stories() {
   );
 }
 
-function StoryTile({ s, urgent }: { s: StoryListItem; urgent: boolean }) {
+/** 그날 카드가 하나뿐이면 가로를 꽉 채운 넓은 카드(12/22, 반쪽만 차고 오른쪽이 비어 보였다) */
+function StoryTile({ s, urgent, wide }: { s: StoryListItem; urgent: boolean; wide: boolean }) {
   return (
-    <View style={st.tile}>
+    <View style={[st.tile, wide && { width: '100%' }]}>
       {/* 높이 잡기: 앱(네이티브)은 줄바꿈 칸 안에서 % 너비 + aspectRatio를 높이로 바꾸지 않아 카드 높이가 0이 된다 */}
-      <View style={{ width: '100%', aspectRatio: 4 / 5 }} />
+      <View style={{ width: '100%', aspectRatio: wide ? 16 / 10 : 4 / 5 }} />
       <Pressable onPress={() => pushOnce(`/room/${s.room.id}/story/${s.date}`)} accessibilityRole="button" accessibilityLabel={`${s.room.name} STORY`} style={({ pressed }) => [StyleSheet.absoluteFill, pressed && { opacity: 0.85 }]}>
         <Collage photos={s.picks.map((p) => p.photo)} radius={0} style={StyleSheet.absoluteFill} />
         <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.88)']} locations={[0, 0.5, 1]} style={st.shade} />
@@ -85,9 +86,9 @@ function StoryTile({ s, urgent }: { s: StoryListItem; urgent: boolean }) {
       ) : (
         <Pressable
           onPress={async () => {
-            const me = meId();
+            // 밖으로 나가는 이미지에는 "나" 대신 실제 이름
             const ok = await saveStoryImage(
-              s.picks.map((p) => ({ id: p.user.id, name: p.user.id === me ? '나' : p.user.name, photo: p.photo })),
+              s.picks.map((p) => ({ id: p.user.id, name: p.user.name, photo: p.photo })),
               s.room.name,
               s.date,
               fileName('roovi', s.room.name, s.date, 'STORY'),

@@ -232,7 +232,6 @@ export const reports: Report[] = [
 export const blocked: string[] = [];
 
 /** 사진별로 STORY 대표 사진을 바꿨을 때 기록: key = `${roomId}:${date}:${userId}` */
-export const storyPicks: Record<string, string> = {};
 /** 들어가 본 룸 (홈 "새 사진 N" 뱃지 지우기) */
 export const seenRooms: string[] = [];
 

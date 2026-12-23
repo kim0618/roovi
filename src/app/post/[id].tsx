@@ -3,8 +3,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { addComment, blockUser, deleteComment, deletePost, editPost, getPost, meId, now, toggleReaction, useQuery, userById } from '@/data/api';
-import { formatAgo, formatTime, shortLabel, weekdayOf } from '@/lib/day';
+import { addComment, blockUser, deleteComment, deletePost, editPost, getPost, meId, now, setStoryPost, toggleReaction, useQuery, userById } from '@/data/api';
+import { formatAgo, formatTime, recordDateOf, shortLabel, weekdayOf } from '@/lib/day';
 import { Avatar, confirmAsk, ErrorBox, goBack, notify, Photo, Screen, Skeleton, theme } from '@/ui/kit';
 import { Burst, DoubleTap, StretchDots } from '@/ui/motion';
 import { PhotoViewer } from '@/ui/PhotoViewer';
@@ -45,7 +45,7 @@ export default function PostDetail() {
       </Screen>
     );
 
-  const { post, author, room, date, expiresAt, dayPostIds } = q.data;
+  const { post, author, room, date, expiresAt, dayPostIds, authorDayCount, inStory } = q.data;
   const mine = post.authorId === meId();
   const idx = dayPostIds.indexOf(post.id);
   const prev = dayPostIds[idx - 1];
@@ -54,7 +54,6 @@ export default function PostDetail() {
   const lastDay = expiresAt - now() <= DAY;
   const reactors = [...new Set(post.reactions.flatMap((r) => r.userIds))];
   const nameOf = (u: string) => (u === meId() ? '나' : userById(u).name);
-  const mineHeart = !!post.reactions.find((r) => r.emoji === '❤️')?.userIds.includes(meId());
   const go = (to?: string) => to && router.replace(`/post/${to}?from=${idx}`);
   // 옆으로 밀기: 왼쪽으로 밀면 다음, 오른쪽으로 밀면 이전 (세로 스크롤은 그대로)
   const swipe = PanResponder.create({
@@ -106,53 +105,76 @@ export default function PostDetail() {
             <Ionicons name="arrow-up" size={18} color="#fff" />
           </Pressable>
         </View>
+      }
+      overlay={
+        menu && (
+          <>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => dismissMenu()} accessibilityLabel="메뉴 닫기" />
+            <View style={st.menu}>
+              <MenuItem close={dismissMenu} label="이 사진 저장" icon="download-outline" onPress={async () => tellSaved(await savePhoto(post.photo, fileName('roovi', room.name, date, userById(post.authorId).name)), '사진을 저장했어요')} />
+              {mine ? (
+                <>
+                {authorDayCount > 1 && !inStory && (
+                  <MenuItem
+                    close={dismissMenu}
+                    label={date === recordDateOf(now()) ? '오늘의 STORY로' : '이날의 STORY로'}
+                    icon="albums-outline"
+                    onPress={async () => {
+                      try {
+                        await setStoryPost(post.id);
+                        notify('이 사진이 STORY에 들어가요');
+                      } catch (e) {
+                        notify(e instanceof Error ? e.message : '바꾸지 못했어요');
+                      }
+                    }}
+                  />
+                )}
+                <MenuItem close={dismissMenu} label="수정" icon="create-outline" onPress={() => setEditing(post.message)} />
+                <MenuItem
+                  close={dismissMenu}
+                  label="삭제"
+                  icon="trash-outline"
+                  danger
+                  onPress={() =>
+                    confirmAsk('사진을 삭제할까요?', '룸에서 더 이상 보이지 않아요. 이미 저장한 멤버의 기기에는 남을 수 있어요.', async () => {
+                      await deletePost(post.id);
+                      goBack(`/room/${room.id}`);
+                    }, '삭제')
+                  }
+                />
+                </>
+              ) : (
+                <>
+                  <MenuItem close={dismissMenu} label="신고" icon="flag-outline" danger onPress={() => pushOnce(`/report/${post.id}`)} />
+                  <MenuItem
+                    close={dismissMenu}
+                    label={`${author.name}님 차단`}
+                    icon="remove-circle-outline"
+                    danger
+                    onPress={() =>
+                      confirmAsk(`${author.name}님을 차단할까요?`, '이 사람의 사진과 댓글이 더 이상 보이지 않아요.', async () => {
+                        await blockUser(author.id);
+                        goBack(`/room/${room.id}`);
+                      }, '차단')
+                    }
+                  />
+                </>
+              )}
+            </View>
+          </>
+        )
       }>
-      {menu && (
-        <View style={st.menu}>
-          <MenuItem close={dismissMenu} label="이 사진 저장" icon="download-outline" onPress={async () => tellSaved(await savePhoto(post.photo, fileName('roovi', room.name, date, nameOf(post.authorId))), '사진을 저장했어요')} />
-          {mine ? (
-            <>
-            <MenuItem close={dismissMenu} label="수정" icon="create-outline" onPress={() => setEditing(post.message)} />
-            <MenuItem
-              close={dismissMenu}
-              label="삭제"
-              icon="trash-outline"
-              danger
-              onPress={() =>
-                confirmAsk('룸에서 더 이상 보이지 않아요.\n이미 저장한 멤버의 기기에는 남을 수 있어요.', async () => {
-                  await deletePost(post.id);
-                  goBack(`/room/${room.id}`);
-                }, '삭제')
-              }
-            />
-            </>
-          ) : (
-            <>
-              <MenuItem close={dismissMenu} label="신고" icon="flag-outline" danger onPress={() => pushOnce(`/report/${post.id}`)} />
-              <MenuItem
-                close={dismissMenu}
-                label={`${author.name}님 차단`}
-                icon="remove-circle-outline"
-                danger
-                onPress={() =>
-                  confirmAsk(`${author.name}님의 사진과 댓글이 더 이상 보이지 않아요.`, async () => {
-                    await blockUser(author.id);
-                    goBack(`/room/${room.id}`);
-                  }, '차단')
-                }
-              />
-            </>
-          )}
-        </View>
-      )}
 
       {zoom && <PhotoViewer uri={post.photo} onClose={() => setZoom(false)} />}
 
       {/* 올린 사람 + 남은 날 */}
       <View style={st.head}>
         <Avatar user={author} size={32} />
-        <Text style={st.author}>{mine ? '나' : author.name}</Text>
+        <Text style={st.author} numberOfLines={1}>
+          {mine ? '나' : author.name}
+        </Text>
         <Text style={st.time}>{formatTime(post.createdAt)}</Text>
+        {mine && authorDayCount > 1 && inStory && <Text style={st.storyTag}>STORY</Text>}
         <View style={{ flex: 1 }} />
         <View style={[st.left, lastDay && { backgroundColor: theme.primarySoft }]}>
           <Ionicons name="hourglass-outline" size={12} color={lastDay ? theme.primaryText : theme.sub} />
@@ -162,7 +184,7 @@ export default function PostDetail() {
 
       {/* 사진: 위 점 = 그날 몇 번째, 양옆 누르거나 옆으로 밀면 이전·다음, 두 번 톡 = 좋아요 */}
       <View {...swipe.panHandlers}>
-        <DoubleTap onDouble={() => !mineHeart && toggleReaction(post.id, '❤️')} onSingle={() => setZoom(true)} accessibilityLabel="사진 (한 번 누르면 크게 보기, 두 번 누르면 좋아요)">
+        <DoubleTap onDouble={() => !post.reactions.find((r) => r.emoji === '❤️')?.userIds.includes(meId()) && toggleReaction(post.id, '❤️')} onSingle={() => setZoom(true)} accessibilityLabel="사진 (한 번 누르면 크게 보기, 두 번 누르면 좋아요)">
           <Photo uri={post.photo} radius={14} />
         </DoubleTap>
         {dayPostIds.length > 1 && (
@@ -274,7 +296,7 @@ export default function PostDetail() {
                 <Text style={st.cName}>
                   {c.authorId === meId() ? '나' : u.name} <Text style={st.cTime}>{formatAgo(c.createdAt, now())}</Text>
                   {(c.authorId === meId() || mine) && (
-                    <Text onPress={() => confirmAsk('댓글을 지울까요?', () => deleteComment(post.id, c.id), '삭제')} accessibilityRole="button" accessibilityLabel="댓글 삭제" style={st.cDel}>
+                    <Text onPress={() => confirmAsk('댓글을 지울까요?', undefined, () => deleteComment(post.id, c.id), '삭제')} accessibilityRole="button" accessibilityLabel="댓글 삭제" style={st.cDel}>
                       {'  '}삭제
                     </Text>
                   )}
@@ -289,7 +311,7 @@ export default function PostDetail() {
   );
 }
 
-function MenuItem({ label, icon, danger, onPress, close }: { close: (after?: () => void) => void; label: string; icon: 'download-outline' | 'create-outline' | 'trash-outline' | 'flag-outline' | 'remove-circle-outline'; danger?: boolean; onPress: () => void }) {
+function MenuItem({ label, icon, danger, onPress, close }: { close: (after?: () => void) => void; label: string; icon: 'download-outline' | 'albums-outline' | 'create-outline' | 'trash-outline' | 'flag-outline' | 'remove-circle-outline'; danger?: boolean; onPress: () => void }) {
   return (
     <Pressable
       // 메뉴를 닫는 뒤로 기록 되돌리기가 끝난 뒤에 실행해야 화면 이동이 취소되지 않는다
@@ -305,12 +327,14 @@ function MenuItem({ label, icon, danger, onPress, close }: { close: (after?: () 
 const st = StyleSheet.create({
   sheetTitle: { color: theme.text, fontSize: 16, fontWeight: '700', textAlign: 'center', marginBottom: 2 },
   cDel: { color: theme.faint, fontSize: 12, fontWeight: '400' },
-  menu: { alignSelf: 'flex-end', width: 200, borderRadius: 14, overflow: 'hidden', backgroundColor: theme.dark ? '#232227' : theme.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.line },
+  menu: { position: 'absolute', top: 6, right: 16, width: 200, borderRadius: 14, overflow: 'hidden', backgroundColor: theme.dark ? '#232227' : theme.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.line },
   menuItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 46, paddingHorizontal: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line },
   menuText: { color: theme.text, fontSize: 15 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  author: { color: theme.text, fontSize: 15, fontWeight: '700' },
-  time: { color: theme.faint, fontSize: 13 },
+  author: { color: theme.text, fontSize: 15, fontWeight: '700', flexShrink: 1 },
+  // 긴 이름이면 시각이 "오후 / 12:10"으로 갈라졌음(12/23): 줄어드는 쪽은 이름
+  time: { color: theme.faint, fontSize: 13, flexShrink: 0 },
+  storyTag: { color: theme.primaryText, fontSize: 11, fontWeight: '700', letterSpacing: 0.4, borderWidth: 1, borderColor: theme.primaryText, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, overflow: 'hidden' },
   left: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 24, paddingHorizontal: 9, borderRadius: 12, backgroundColor: theme.fill },
   leftText: { color: theme.sub, fontSize: 12, fontWeight: '600' },
   dots: { position: 'absolute', top: 10, alignSelf: 'center', paddingHorizontal: 8, paddingVertical: 6, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.32)' },

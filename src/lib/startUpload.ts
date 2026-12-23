@@ -17,7 +17,9 @@ import { pushOnce } from '@/lib/nav';
  * anchor 'top' = 위쪽 제목 줄 버튼에서 열림(메뉴를 그 아래 오른쪽에), 'avatar' = 프로필 수정의 얼굴·룸 설정의 대표 사진 아래 가운데, 기본은 아래 탭 + 위 가운데
  * onRemove가 있으면 맨 아래에 "사진 지우기"(프로필 사진)
  */
-type Sheet = { open: boolean; title?: string; roomName?: string; anchor?: 'top' | 'avatar'; onPick?: (uri: string) => void; onRemove?: () => void };
+/** 누른 버튼의 화면(창) 기준 위치: 메뉴를 그 바로 아래 오른쪽 끝 맞춤, align 'beside'면 그 칸 오른쪽 옆에 위 끝 맞춤(자리가 모자라면 아래 왼쪽), 'center'면 바로 아래 가운데 */
+export type AnchorRect = { x: number; y: number; w: number; h: number; align?: 'beside' | 'center' };
+type Sheet = { open: boolean; title?: string; roomName?: string; anchor?: 'top' | 'avatar' | AnchorRect; onPick?: (uri: string) => void; onRemove?: () => void };
 const sheet: { now: Sheet } = { now: { open: false } };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
@@ -71,21 +73,29 @@ export function pickedPhoto(key?: string): string | undefined {
 }
 
 /** 선택창을 연다. onPick이 없으면 고른 사진으로 올리기 화면을 연다(roomId가 있으면 그 룸을 미리 골라 둠) */
-export function openUploadSheet(opts: { roomId?: string; roomName?: string; title?: string; anchor?: 'top'; onPick?: (uri: string) => void } = {}) {
+export function openUploadSheet(opts: { roomId?: string; roomName?: string; title?: string; anchor?: 'top' | AnchorRect; onPick?: (uri: string) => void } = {}) {
   const reason = uploadLockReason();
   if (reason) {
     notify(reason);
     return;
   }
   const onPick = opts.onPick ?? ((uri: string) => openUpload(uri, opts.roomId));
+  // 웹: 누른 칸에 브라우저 포커스 테두리(흰 줄)가 메뉴 옆으로 남지 않게 포커스를 뗀다(메뉴가 대신 앞에 뜸)
+  if (Platform.OS === 'web' && typeof document !== 'undefined') (document.activeElement as HTMLElement | null)?.blur?.();
   sheet.now = { open: true, title: opts.title ?? '사진 올리기', roomName: opts.roomName, anchor: opts.anchor, onPick };
   emit();
 }
 
 /** 프로필 사진 고르기: 하루 장수·룸 유무와 무관하게 연다 */
-export function openAvatarSheet(onPick: (uri: string) => void, onRemove?: () => void, title = '프로필 사진') {
-  sheet.now = { open: true, title, anchor: 'avatar', onPick, onRemove };
-  emit();
+export function openAvatarSheet(onPick: (uri: string) => void, onRemove?: () => void, title = '프로필 사진', at?: { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void } | null) {
+  if (Platform.OS === 'web' && typeof document !== 'undefined') (document.activeElement as HTMLElement | null)?.blur?.();
+  const show = (anchor: Sheet['anchor']) => {
+    sheet.now = { open: true, title, anchor, onPick, onRemove };
+    emit();
+  };
+  // 누른 사진 바로 아래 가운데에 띄운다(사진·카메라 표시를 가리지 않게). 잴 수 없으면 예전 고정 자리
+  if (at?.measureInWindow) at.measureInWindow((x, y, w, h) => show({ x, y, w, h, align: 'center' }));
+  else show('avatar');
 }
 
 const PICK_OPTS: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8, exif: false };

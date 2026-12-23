@@ -6,11 +6,12 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 
-import { isRemote, useAuthReady, useScenario } from '@/data/api';
+import { ApiError, isRemote, useAuthReady, useScenario } from '@/data/api';
+import { RemoteError, signedInId } from '@/data/remote';
 import '@/lib/install'; // 브라우저의 "홈 화면에 추가" 신호는 일찍 오므로 처음부터 받아 둔다
 import { resumePendingPick } from '@/lib/startUpload';
 import { StoryShotHost } from '@/lib/storyShot';
-import { Frame, HAND_FONT, setNavRef, theme, WORDMARK_FONT } from '@/ui/kit';
+import { Frame, HAND_FONT, notify, setNavRef, theme, WORDMARK_FONT } from '@/ui/kit';
 import { InAppGate } from '@/ui/InAppGate';
 import { Overlay } from '@/ui/Overlay';
 import { UploadSheet } from '@/ui/UploadSheet';
@@ -24,6 +25,35 @@ if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getEle
     // 마지막: 브라우저 자체의 "당겨서 새로 고침"(페이지 전체 다시 불러오기)과 튕김을 막는다. 앱 안 당겨서 새로 고침은 src/ui/pull.tsx
     '*{word-break:keep-all;overflow-wrap:anywhere;scrollbar-width:none}*::-webkit-scrollbar{display:none}html,body,*{overscroll-behavior-y:none}';
   document.head.appendChild(tag);
+}
+
+// 안드로이드 크롬: 자판이 뜨면 화면(레이아웃)을 자판 위까지 줄인다. 기본값은 자판이 화면을 덮기만 해서 아래 "올리기" 버튼이 가려졌다(12/22 여러 명 시험)
+if (Platform.OS === 'web' && typeof document !== 'undefined') {
+  const vp = document.querySelector('meta[name="viewport"]');
+  if (vp && !/interactive-widget/.test(vp.getAttribute('content') ?? '')) vp.setAttribute('content', `${vp.getAttribute('content')}, interactive-widget=resizes-content`);
+}
+
+// 브라우저 포커스 테두리(흰 줄): 손·마우스로 누를 땐 안 보이게, Tab·방향키로 옮길 때만 보이게.
+// 크롬은 캡처용 Shift 같은 키만 눌러도 방금 누른 칸에 테두리를 그려서, 키 종류로 직접 가른다
+if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getElementById('focus-ring')) {
+  const tag = document.createElement('style');
+  tag.id = 'focus-ring';
+  tag.textContent = 'html:not([data-kb]) *:focus{outline:none!important}';
+  document.head.appendChild(tag);
+  const root = document.documentElement;
+  window.addEventListener('pointerdown', () => root.removeAttribute('data-kb'), true);
+  window.addEventListener('keydown', (e) => { if (/^(Tab|Arrow)/.test(e.key)) root.setAttribute('data-kb', ''); }, true);
+}
+
+// 버튼이 부른 쓰기가 실패했는데 그 자리에서 안 잡은 경우(방장 넘기기·내보내기·차단 해제·반응 등) 조용히 묻히지 않게 안내로 띄운다(12/22 전체 시험)
+if (Platform.OS === 'web' && typeof window !== 'undefined') {
+  window.addEventListener('unhandledrejection', (e) => {
+    const r: unknown = e.reason;
+    if (r instanceof ApiError || r instanceof RemoteError) {
+      notify(r.message);
+      e.preventDefault();
+    }
+  });
 }
 
 // 홈 화면에 추가했을 때 앱처럼 열리게(주소창 없이) + 아이폰 웹 알림은 이렇게 추가한 경우에만 된다(12/18 웹 푸시)
@@ -51,10 +81,16 @@ function useSignInGuard(mounted: boolean) {
   const path = usePathname();
   const sc = useScenario();
   const authReady = useAuthReady();
-  const out = isRemote && mounted && authReady && !sc.signedIn && !OPEN.test(path);
+  // 12/22 가입 화면(약관·이름)은 로그인만 하고 가입 전인 사람만. 로그인 자체가 없으면 첫 화면으로
+  const onboarding = path.startsWith('/onboarding/');
+  const out = isRemote && mounted && authReady && !sc.signedIn && (!OPEN.test(path) || (onboarding && !signedInId()));
   useEffect(() => {
-    if (out) router.replace('/');
-  }, [out]);
+    if (!out) return;
+    // 12/22 로그인 뒤 원래 가려던 화면으로 돌아가게 갈 곳을 들고 간다(알림 눌러 룸으로 왔는데 로그인이 풀려 있던 경우)
+    // 탭 화면(룸 목록 등)은 로그인하면 어차피 가는 곳이고, 로그아웃 직후에도 여기를 지나므로 룸·사진 같은 안쪽 화면만 들고 간다
+    if (/^\/(room|post)\//.test(path)) router.replace({ pathname: '/', params: { next: path } });
+    else router.replace('/');
+  }, [out, onboarding, path]);
 }
 
 export default function RootLayout() {
@@ -67,6 +103,20 @@ export default function RootLayout() {
     if (!ready) return;
     const t = setTimeout(() => void resumePendingPick(), 600);
     return () => clearTimeout(t);
+  }, [ready]);
+  // 12/23 폰 알림을 누르면 서비스워커가 열려 있는 이 화면에 "여기로 가" 하고 알려 준다: 새로 불러오지 않고 앱 안에서 옮긴다
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !ready || typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+    const sw = navigator.serviceWorker;
+    const onMsg = (e: MessageEvent) => {
+      const d = e.data as { type?: string; path?: string } | null;
+      if (d?.type !== 'roovi-open' || typeof d.path !== 'string' || !d.path.startsWith('/')) return;
+      if (location.pathname + location.search !== d.path) router.push(d.path as never);
+      e.ports[0]?.postMessage('ok');
+    };
+    sw.addEventListener('message', onMsg);
+    sw.startMessages?.();
+    return () => sw.removeEventListener('message', onMsg);
   }, [ready]);
   useSignInGuard(ready);
   if (!ready) return null;

@@ -3,7 +3,7 @@ import { NanumPenScript_400Regular } from '@expo-google-fonts/nanum-pen-script/4
 import { useFonts } from 'expo-font';
 import { Image } from 'expo-image';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { getMyRooms, getUploadState, uploadPost, useQuery } from '@/data/api';
@@ -15,6 +15,8 @@ const HAND = 'NanumPenScript';
 const INK = '#3B2F27';
 const PAPER = '#FCFAF5';
 const MAX = 80;
+/** 한 줄 칸 글씨 한 줄 높이 */
+const HAND_LINE = 30;
 
 /**
  * 올리기 (12/14 3차): + 를 누르면 [촬영] [앨범에서 고르기] 선택창(src/ui/UploadSheet.tsx) → 고른 사진이 든 이 화면.
@@ -30,10 +32,13 @@ export default function Upload() {
   const rooms = useQuery(getMyRooms);
   const [fontsLoaded] = useFonts({ [HAND]: NanumPenScript_400Regular });
   const [photo, setPhoto] = useState<string | undefined>(() => pickedPhoto(pickKey));
+  const changeRef = useRef<ComponentRef<typeof Pressable>>(null);
   // 아직 안 건드렸으면(undefined) 룸 안에서 왔을 땐 그 룸, 룸이 하나뿐이면 그 룸이 골라진 채로(12/18 5명 시험: 한 번 더 눌러야 했음)
   const [touched, setPicked] = useState<string[] | undefined>(room ? [room] : undefined);
   const picked = touched ?? (rooms.data?.length === 1 ? [rooms.data[0].id] : []);
   const [message, setMessage] = useState('');
+  const [msgH, setMsgH] = useState(HAND_LINE);
+  const line = message.length > 40 ? 26 : HAND_LINE;
   const [busy, setBusy] = useState(false);
 
   const toggle = (id: string) => setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
@@ -76,23 +81,29 @@ export default function Upload() {
       <View style={st.polaroid}>
         <View style={st.shot}>
           <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
-          <Pressable onPress={() => openUploadSheet({ title: '사진 바꾸기', onPick: setPhoto })} hitSlop={8} accessibilityRole="button" accessibilityLabel="다른 사진 고르기" style={st.change}>
+          <Pressable
+            ref={changeRef}
+            onPress={() => changeRef.current?.measureInWindow((x, y, w, h) => openUploadSheet({ title: '사진 바꾸기', anchor: { x, y, w, h }, onPick: setPhoto }))} hitSlop={8} accessibilityRole="button" accessibilityLabel="다른 사진 고르기" style={st.change}>
             <Ionicons name="images-outline" size={15} color="#fff" />
             <Text style={st.changeText}>바꾸기</Text>
           </Pressable>
         </View>
         <View style={st.caption}>
           {/* 12/21 사용자 "텍스트 쓰는것도 없는데": 비어 있을 땐 연필 + 쓰는 줄로 칸임을 보이게. 글은 폴라로이드 오른쪽 아래에 쓰듯 오른쪽 정렬("오른쪽에 써지는게 더 자연스럽지않나") */}
+          {/* 길게 쓰면 칸이 다섯 줄까지 자라고, 40자를 넘으면 글씨를 조금 줄인다(좁은 폰에서 80자가 다섯 줄)(한 줄 칸이면 앞부분이 밀려 안 보였음, 12/23). 줄바꿈 글자는 받지 않는다 */}
           <TextInput
             value={message}
-            onChangeText={setMessage}
+            onChangeText={(t) => setMessage(t.replace(/\n/g, ''))}
+            multiline
+            submitBehavior="blurAndSubmit"
+            onContentSizeChange={(e) => setMsgH(Math.min(line * 5, Math.max(line, Math.ceil(e.nativeEvent.contentSize.height))))}
             placeholder="한 줄 남기기"
             placeholderTextColor="rgba(59,47,39,0.55)"
             maxLength={MAX}
             accessibilityLabel="한 줄 남기기"
             spellCheck={false}
             autoCorrect={false}
-            style={[st.hand, { fontFamily: fontsLoaded ? HAND : undefined }, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+            style={[st.hand, { height: msgH, fontSize: line === HAND_LINE ? 24 : 20, lineHeight: line, fontFamily: fontsLoaded ? HAND : undefined }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none' } as object)]}
           />
           {!message && <Ionicons name="pencil" size={17} color="rgba(59,47,39,0.55)" />}
           {message.length >= MAX * 0.8 && (
@@ -156,8 +167,8 @@ const st = StyleSheet.create({
   shot: { width: '100%', aspectRatio: 4 / 5, backgroundColor: '#18171A', overflow: 'hidden' },
   change: { position: 'absolute', top: 10, right: 10, flexDirection: 'row', alignItems: 'center', gap: 5, height: 30, paddingHorizontal: 11, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.55)' },
   changeText: { color: '#fff', fontSize: 13, fontWeight: '600' },
-  caption: { height: 52, marginTop: 6, marginBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(59,47,39,0.16)' },
-  hand: { flex: 1, color: INK, fontSize: 24, paddingVertical: 0, textAlign: 'right' },
+  caption: { minHeight: 52, paddingVertical: 10, marginTop: 6, marginBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(59,47,39,0.16)' },
+  hand: { flex: 1, color: INK, fontSize: 24, lineHeight: HAND_LINE, paddingVertical: 0, textAlign: 'right' },
   count: { color: 'rgba(59,47,39,0.45)', fontSize: 11 },
   ring: { width: 62, height: 62, borderRadius: 31, borderWidth: 2, borderColor: 'transparent', padding: 3 },
   cover: { flex: 1, borderRadius: 26, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },

@@ -186,7 +186,8 @@ const st = StyleSheet.create({
   newText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   info: { paddingHorizontal: 16, paddingBottom: 14, gap: 3 },
   name: { color: '#fff', fontSize: 20, fontWeight: '700', flexShrink: 1 },
-  meta: { color: 'rgba(255,255,255,0.72)', fontSize: 13 },
+  // 시각은 줄지도 꺾이지도 않게(긴 룸 이름이면 "1시간 / 전"으로 갈라졌음, 12/23): 줄어드는 쪽은 룸 이름
+  meta: { color: 'rgba(255,255,255,0.72)', fontSize: 13, flexShrink: 0 },
   last: { color: 'rgba(255,255,255,0.88)', fontSize: 14 },
   emptyCover: { width: 48, height: 48, borderRadius: 12 },
   emptyCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: theme.line },

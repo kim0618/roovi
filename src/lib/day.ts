@@ -76,9 +76,10 @@ function kstParts(ts: number) {
 }
 
 /** "12월 23일 새벽 4시" */
+/** 사라지는 시각 "12/23 새벽 4시" (12/22 날짜 표기를 M/D 하나로 통일) */
 export function formatExpiry(ts: number) {
   const { m, d } = kstParts(ts);
-  return `${m}월 ${d}일 새벽 4시`;
+  return `${m}/${d} 새벽 4시`;
 }
 
 /** "오후 9:30" */

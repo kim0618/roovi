@@ -37,7 +37,10 @@ export function messageOf(group: Row[]): PushMessage {
   if (n.kind === 'comment') {
     const last = group[group.length - 1];
     const text = last.comment ? `: ${last.comment.length > 60 ? last.comment.slice(0, 60) + '…' : last.comment}` : '';
-    const body = group.length > 1 ? `${who} 댓글 ${group.length}개를 남겼어요${text}` : `${who} 댓글을 남겼어요${text}`;
+    // 앞에 오는 이름은 따온 댓글을 쓴 사람(12/22 시험: "민호님 외 2명이 … : 지수 댓글"처럼 이름과 댓글 주인이 달랐다)
+    const lead = last.actor_name ?? '누군가';
+    const whoC = actors.length > 1 ? `${lead}님 외 ${actors.length - 1}명이` : `${lead}님이`;
+    const body = group.length > 1 ? `${whoC} 댓글 ${group.length}개를 남겼어요${text}` : `${whoC} 댓글을 남겼어요${text}`;
     return { title: n.room_name, body, url: last.post_id ? `/post/${last.post_id}` : room, tag };
   }
   if (n.kind === 'joined') return { title: n.room_name, body: `${who} 들어왔어요`, url: room, tag };

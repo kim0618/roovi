@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useFonts } from 'expo-font';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Animated, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import { createInvite, getInvites, getRoom, meId, now, revokeInvite, setRoomCover, useQuery } from '@/data/api';
@@ -58,6 +58,7 @@ export default function InviteScreen() {
   const [uses, setUses] = useState(5);
   const [includeToday, setIncludeToday] = useState(false);
   const [openOpts, setOpenOpts] = useState(false);
+  const coverRef = useRef<ComponentRef<typeof View>>(null);
   const [made, setMade] = useState<Invite>();
   const members = room.data?.members ?? [];
   const full = members.length >= 10;
@@ -80,16 +81,21 @@ export default function InviteScreen() {
     }
   };
   const summary = `${hours === 168 ? '7일' : `${hours}시간`} · ${uses}명 · ${includeToday ? '오늘 사진부터 보여 줌' : '들어온 뒤 사진부터'}`;
-  const live = invites.data?.filter((i) => i.expiresAt > now()) ?? [];
+  const canRevoke = (inv: Invite) => inv.createdBy === meId() || room.data?.room.ownerId === meId();
+  // 12/22 목록에는 내가 만든 링크만(방장은 전부: 폐기용). 남의 링크는 주소도 못 보고 할 수 있는 게 없어 헷갈리기만 했다
+  const live = invites.data?.filter((i) => i.expiresAt > now() && canRevoke(i)) ?? [];
   // 만든 링크가 폐기·만료·다 쓰여 목록에서 빠지면 새 링크를 만든다
   const current = made && live.some((i) => i.token === made.token) ? made : undefined;
-  const canRevoke = (inv: Invite) => inv.createdBy === meId() || room.data?.room.ownerId === meId();
+  // 12/22 다시 들어와 보내도 새 링크가 쌓이지 않게: 이 기기에서 만든 같은 조건의 살아 있는 링크(남은 시간이 절반 이상)를 다시 쓴다
+  const reusable = live
+    .filter((i) => i.createdBy === meId() && !i.token.startsWith('id:') && i.maxUses === uses && i.includeToday === includeToday && i.expiresAt - now() >= (hours * HOUR) / 2)
+    .sort((a, b) => b.expiresAt - a.expiresAt)[0];
   const myName = members.find((m) => m.user.id === meId())?.user.name ?? '';
   const kakao = canKakaoShare();
   useEffect(() => preloadKakao(), []);
   // 링크가 없으면 지금 조건으로 하나 만들고, 있으면 그 링크를 쓴다
   const linkNow = async () => {
-    const inv = current ?? (await createInvite(id, { hours, maxUses: uses, includeToday }));
+    const inv = current ?? reusable ?? (await createInvite(id, { hours, maxUses: uses, includeToday }));
     setMade(inv);
     return inv;
   };
@@ -133,10 +139,10 @@ export default function InviteScreen() {
         {fan.map((uri, i) => (
           <FanCard key={uri} uri={uri} side={i === 0 ? -1 : 1} />
         ))}
-      <View style={st.polaroid}>
+      <View ref={coverRef} style={st.polaroid}>
         <Pressable
           disabled={!isOwner || coverBusy}
-          onPress={() => openAvatarSheet((uri) => changeCover(uri), cover ? () => changeCover(null) : undefined, '대표 사진')}
+          onPress={() => openAvatarSheet((uri) => changeCover(uri), cover ? () => changeCover(null) : undefined, '대표 사진', coverRef.current)}
           accessibilityRole={isOwner ? 'button' : 'image'}
           accessibilityLabel={isOwner ? '대표 사진 바꾸기' : '대표 사진'}
           style={[st.shot, { backgroundColor: front ? theme.fill : room.data?.room.coverColor ?? theme.fill }]}>
@@ -225,7 +231,7 @@ export default function InviteScreen() {
                 </Pressable>
               )}
               {canRevoke(inv) && (
-                <Pressable onPress={() => confirmAsk('이 링크로는 더 이상 들어올 수 없어요.', () => revokeInvite(inv.token), '폐기')} hitSlop={6} accessibilityRole="button" accessibilityLabel="링크 폐기">
+                <Pressable onPress={() => confirmAsk('이 링크를 폐기할까요?', '이 링크로는 더 이상 들어올 수 없어요.', () => revokeInvite(inv.token), '폐기')} hitSlop={6} accessibilityRole="button" accessibilityLabel="링크 폐기">
                   <Ionicons name="close" size={18} color={theme.faint} />
                 </Pressable>
               )}

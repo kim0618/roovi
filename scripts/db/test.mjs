@@ -996,6 +996,99 @@ try {
     await rejects('[한 줄 고치기] 7일 지나면 못 고침', () => as(P, 'select public.edit_post($1, $2)', [p1, 'x']), /not_allowed/);
   }
 
+  // 12/22 의견 보내기: 보내기만(본인도 못 읽음), 하루 5개, 운영자만 읽음, 탈퇴하면 같이 지움, 1년 뒤 정리
+  {
+    await setNow('2027-01-07T12:00:00+09:00');
+    const F = await newUser('의견');
+    const O = await newUser('옆사람');
+    await as(F, 'select public.send_feedback($1)', ['  STORY에 음악 넣어 주세요  ']);
+    const fb = await rows('service', 'select body from public.feedback where user_id = $1', [F.id]);
+    ok('[의견] 보내짐(앞뒤 빈칸 정리)', fb.length === 1 && fb[0].body === 'STORY에 음악 넣어 주세요');
+    await rejects('[의견] 빈 의견 거부', () => as(F, 'select public.send_feedback($1)', ['   ']), /empty/);
+    await rejects('[의견] 1000자 넘으면 거부', () => as(F, 'select public.send_feedback($1)', ['가'.repeat(1001)]), /too_long/);
+    for (let i = 0; i < 4; i++) await as(F, 'select public.send_feedback($1)', [`의견 ${i}`]);
+    await rejects('[의견] 하루 6번째는 거부', () => as(F, 'select public.send_feedback($1)', ['여섯']), /too_many_feedback/);
+    await setNow('2027-01-08T12:30:00+09:00');
+    await as(F, 'select public.send_feedback($1)', ['다음 날']);
+    ok('[의견] 하루 지나면 다시 보냄', true);
+    await rejects('[의견] 본인도 표를 직접 못 읽음', () => as(F, 'select * from public.feedback'), /permission denied/);
+    await rejects('[의견] 표에 직접 못 씀', () => as(F, "insert into public.feedback (user_id, body, created_at) values ($1, 'x', now())", [F.id]), /permission denied/);
+    await rejects('[의견] 로그인 안 한 사람은 못 보냄', () => as('anon', 'select public.send_feedback($1)', ['x']), /permission denied/);
+    await rejects('[의견] 일반 회원은 목록 못 봄', () => as(O, 'select public.admin_feedback(10)'), /not_admin/);
+    const list = (await one(ADM, 'select public.admin_feedback(100) as j')).j;
+    const mine = list.filter((x) => x.user_id === F.id);
+    ok('[의견] 운영자는 이름과 함께 최근 순으로 봄', mine.length === 6 && mine[0].body === '다음 날' && mine[0].name === '의견');
+    ok('[의견] 안 읽은 수', (await one(ADM, 'select public.admin_new_feedback() as n')).n >= 6 && (await one(O, 'select public.admin_new_feedback() as n')).n === null);
+    await as(ADM, 'select public.admin_feedback_seen()');
+    ok('[의견] 다 읽음 뒤 0', (await one(ADM, 'select public.admin_new_feedback() as n')).n === 0);
+    await as(ADM, 'select public.admin_suspend($1, true)', [O.id]);
+    await as(O, 'select public.send_feedback($1)', ['정지 이의']);
+    ok('[의견] 정지된 사람도 보냄', (await rows('service', 'select 1 from public.feedback where user_id = $1', [O.id])).length === 1);
+    await as('service', 'select public.delete_account($1)', [F.id]);
+    ok('[의견] 탈퇴하면 같이 지워짐', (await rows('service', 'select 1 from public.feedback where user_id = $1', [F.id])).length === 0);
+    await su("update public.feedback set created_at = created_at - interval '366 days' where user_id = $1", [O.id]);
+    await as('service', 'select * from public.run_maintenance()');
+    ok('[의견] 1년 지나면 정리 작업이 지움', (await rows('service', 'select 1 from public.feedback where user_id = $1', [O.id])).length === 0);
+  }
+
+  // 12/22 STORY 사진은 올린 사람이 고른다: 그날·그 룸에 1장, 모든 멤버에게 같게, 사라지기 전까지 다시 고르기
+  {
+    await setNow('2027-01-09T13:00:00+09:00');
+    const P = await newUser('고르는사람');
+    const Q = await newUser('보는사람');
+    const r1 = await createRoom(P, '고르기1');
+    const r2 = await createRoom(P, '고르기2');
+    await join(Q, await invite(P, r1));
+    const a = await upload(P, [r1, r2], '첫 장');
+    const b = await upload(P, [r1], '둘째 장');
+    const post = async (up, room) => (await one('service', 'select id from public.posts where image_id = $1 and room_id = $2', [up.image, room])).id;
+    const a1 = await post(a, r1), a2 = await post(a, r2), b1 = await post(b, r1);
+    const picked = async (u, room) => (await rows(u, 'select id from public.posts where room_id = $1 and story_pick', [room])).map((x) => x.id);
+    ok('[STORY 고르기] 처음엔 아무것도 안 고름(자동)', (await picked(P, r1)).length === 0);
+    await as(P, 'select public.set_story_post($1)', [a1]);
+    ok('[STORY 고르기] 고른 사진이 옆사람에게도 보임', JSON.stringify(await picked(Q, r1)) === JSON.stringify([a1]));
+    ok('[STORY 고르기] 같이 올린 다른 룸은 그대로', (await picked(P, r2)).length === 0);
+    await as(P, 'select public.set_story_post($1)', [b1]);
+    ok('[STORY 고르기] 다시 고르면 바뀜(하루 1장)', JSON.stringify(await picked(Q, r1)) === JSON.stringify([b1]));
+    await rejects('[STORY 고르기] 남의 사진은 못 고름', () => as(Q, 'select public.set_story_post($1)', [a1]), /not_allowed/);
+    await rejects('[STORY 고르기] 앱이 직접 못 바꿈', () => as(P, 'update public.posts set story_pick = true where id = $1', [a1]), /permission denied/);
+    await rejects('[STORY 고르기] 로그인 안 한 사람은 못 부름', () => as('anon', 'select public.set_story_post($1)', [a1]), /permission denied/);
+    await rejects('[STORY 고르기] 한 룸 하루에 두 장은 DB가 막음', () => su('update public.posts set story_pick = true where id = $1', [a1]), /posts_story_pick_one/);
+    await as(P, 'select public.delete_post($1)', [b1]);
+    ok('[STORY 고르기] 고른 사진을 지우면 자동으로 돌아감', (await picked(Q, r1)).length === 0);
+    await as(P, 'select public.set_story_post($1)', [a1]);
+    await setNow('2027-01-11T13:00:00+09:00');
+    await as(P, 'select public.set_story_post($1)', [a2]);
+    ok('[STORY 고르기] 지난날도 사라지기 전엔 고를 수 있음', JSON.stringify(await picked(P, r2)) === JSON.stringify([a2]));
+    await setNow('2027-01-16T05:00:00+09:00');
+    await rejects('[STORY 고르기] 사라진 사진은 못 고름', () => as(P, 'select public.set_story_post($1)', [a1]), /not_allowed/);
+  }
+
+  // 12/22 반응: 하트는 따로, 이모지는 한 사람이 사진 하나에 하나(다른 이모지를 누르면 바꿔 끼움)
+  {
+    await setNow('2027-01-09T15:00:00+09:00');
+    const P = await newUser('올린사람');
+    const Q = await newUser('반응하는사람');
+    const r = await createRoom(P, '반응룸');
+    await join(Q, await invite(P, r));
+    const pid = (await upload(P, [r], '')).posts[0];
+    const mine = async () => (await rows(Q, 'select emoji from public.reactions where post_id = $1 and user_id = $2 order by emoji', [pid, Q.id])).map((x) => x.emoji).sort();
+    const add = (e) => as(Q, 'insert into public.reactions (post_id, emoji) values ($1, $2)', [pid, e]);
+    await add('❤️');
+    await add('😂');
+    ok('[반응] 하트와 이모지는 같이 남음', JSON.stringify(await mine()) === JSON.stringify(['❤️', '😂'].sort()));
+    await add('🎉');
+    ok('[반응] 다른 이모지는 바꿔 끼움(하트는 그대로)', JSON.stringify(await mine()) === JSON.stringify(['❤️', '🎉'].sort()));
+    await as(Q, "delete from public.reactions where post_id = $1 and emoji = '❤️'", [pid]);
+    ok('[반응] 하트만 빼면 이모지는 그대로', JSON.stringify(await mine()) === JSON.stringify(['🎉']));
+    await add('❤️');
+    ok('[반응] 하트를 다시 눌러도 이모지는 그대로', JSON.stringify(await mine()) === JSON.stringify(['❤️', '🎉'].sort()));
+    await as(P, "insert into public.reactions (post_id, emoji) values ($1, '👍')", [pid]);
+    ok('[반응] 다른 사람 반응은 그대로', (await rows('service', 'select 1 from public.reactions where post_id = $1', [pid])).length === 3);
+    await rejects('[반응] 같은 이모지 두 번은 거부', () => add('🎉'), /duplicate key/);
+    ok('[반응] 알림은 하나', (await rows(P, "select id from public.notifications where kind = 'reaction' and post_id = $1", [pid])).length === 1);
+  }
+
   // 12/21 재가입 제한(맨 끝: 시계를 1년 뒤로 돌리고 정리 작업을 돌리므로 다른 시험 뒤에): 탈퇴하면 로그인 계정이 지워지고 같은 구글·카카오로 오면 새 계정이 생긴다 → 로그인 회사 번호로 막는다
   {
     const withId = async (name, provider, sub) => {

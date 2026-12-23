@@ -102,6 +102,7 @@ export default function Me() {
       <Group
         items={[
           { icon: 'hourglass-outline', label: '사진은 언제 사라지나요?', to: '/settings/about-7days' },
+          { icon: 'chatbubble-ellipses-outline', label: '의견 보내기', to: '/settings/feedback' },
           { icon: 'document-text-outline', label: '이용약관·개인정보처리방침', to: '/settings/legal' },
         ]}
       />
@@ -111,6 +112,7 @@ export default function Me() {
           onPress={() =>
             confirmAsk(
               '로그아웃할까요?',
+              undefined,
               () => {
                 signOut();
                 router.replace('/');
