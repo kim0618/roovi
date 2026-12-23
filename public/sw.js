@@ -34,25 +34,61 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = new URL((e.notification.data && e.notification.data.url) || '/', self.location.origin);
   if (url.origin !== self.location.origin) return;
-  e.waitUntil(
-    (async () => {
-      // 열려 있는 roovi 화면이 있으면 그 화면을 쓴다(새 탭을 만들지 않는다). 최근에 본 화면이 앞에 온다.
-      const wins = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter(
-        (w) => new URL(w.url).origin === self.location.origin,
-      );
-      const open = wins.find((w) => w.focused) || wins.find((w) => w.visibilityState === 'visible') || wins[0];
-      if (open) {
-        await open.focus().catch(() => {});
-        // 앱 안에서 화면만 바꾸라고 알린다(페이지를 다시 불러오지 않아 빠르다). 답이 없으면 주소를 바꾼다.
-        if (await askApp(open, url.pathname + url.search)) return;
-        if ('navigate' in open) await open.navigate(url.href).catch(() => {});
-        return;
-      }
-      // 크롬이 꺼져 있던 경우: 브라우저에서는 새 탭, 홈 화면에 추가한 앱이면 앱 창으로 열린다
-      await self.clients.openWindow(url.href);
-    })(),
-  );
+  e.waitUntil(openFromNotification(url));
 });
+
+// 12/23 갤럭시: 홈 화면에 추가한 roovi와 크롬의 roovi 탭이 함께 열려 있으면 뒤에 숨은 크롬 탭을 골라
+// 그 탭만 바뀌고 눈앞엔 아무 일도 없었다. 화면마다 "홈 화면 앱인지"를 알려 받아 저장해 두고(서비스 워커가 다시 떠도 남게) 앱 창을 먼저 고른다.
+// 고른 창을 앞으로 못 가져오면 openWindow(설치돼 있으면 roovi 앱으로 열린다). 마지막 누르기 기록은 /__trace에(점검용)
+const MODE_CACHE = 'roovi-sw';
+self.addEventListener('message', (e) => {
+  const d = e.data || {};
+  if (d.type !== 'roovi-mode' || !e.source || !e.source.id) return;
+  e.waitUntil(caches.open(MODE_CACHE).then((c) => c.put('/__mode/' + e.source.id, new Response(d.standalone ? '1' : '0'))));
+});
+
+async function openFromNotification(url) {
+  const trace = [];
+  const t0 = Date.now();
+  const log = (...a) => trace.push(Date.now() - t0 + 'ms ' + a.join(' '));
+  try {
+    const cache = await caches.open(MODE_CACHE);
+    const wins = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter(
+      (w) => new URL(w.url).origin === self.location.origin,
+    );
+    const modes = await Promise.all(wins.map((w) => cache.match('/__mode/' + w.id).then((r) => (r ? r.text() : ''))));
+    log('창', wins.map((w, i) => (modes[i] === '1' ? '앱' : modes[i] === '0' ? '탭' : '?') + ':' + w.visibilityState).join(','));
+    // 지금 열린 창 것만 남긴다
+    const live = new Set(wins.map((w) => '/__mode/' + w.id));
+    for (const k of await cache.keys()) if (k.url.includes('/__mode/') && !live.has(new URL(k.url).pathname)) await cache.delete(k);
+
+    const order = [...wins.keys()].sort((a, b) => rank(wins[b], modes[b]) - rank(wins[a], modes[a]));
+    const pick = wins[order[0]];
+    if (pick) {
+      const front = await pick.focus().catch((err) => (log('focus 실패', err && err.message), null));
+      if (front) {
+        log('focus', modes[order[0]] === '1' ? '앱' : '탭');
+        if (await askApp(front, url.pathname + url.search)) return log('앱 안 이동');
+        if ('navigate' in front && (await front.navigate(url.href).catch(() => null))) return log('주소 이동');
+      }
+    }
+    await self.clients.openWindow(url.href);
+    log('openWindow');
+  } catch (err) {
+    log('오류', err && err.message);
+    await self.clients.openWindow(url.href).catch(() => {});
+  } finally {
+    await caches
+      .open(MODE_CACHE)
+      .then((c) => c.put('/__trace', new Response(new Date().toISOString() + '\n' + trace.join('\n'))))
+      .catch(() => {});
+  }
+}
+
+// 홈 화면 앱 > 보이는 창 > 최근 창(matchAll 순서) 순
+function rank(w, mode) {
+  return (mode === '1' ? 4 : 0) + (w.focused ? 2 : 0) + (w.visibilityState === 'visible' ? 1 : 0);
+}
 
 function askApp(client, path) {
   return new Promise((resolve) => {

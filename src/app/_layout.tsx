@@ -118,6 +118,9 @@ export default function RootLayout() {
     };
     sw.addEventListener('message', onMsg);
     sw.startMessages?.();
+    // 이 화면이 홈 화면에 추가한 앱인지 알려 둔다: 알림을 누르면 숨은 크롬 탭이 아니라 앱 창을 고르게(12/23)
+    const standalone = window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+    void sw.ready.then((reg) => reg.active?.postMessage({ type: 'roovi-mode', standalone })).catch(() => {});
     return () => sw.removeEventListener('message', onMsg);
   }, [ready]);
   useSignInGuard(ready);
