@@ -94,7 +94,9 @@ export async function sendPush(
     'Content-Encoding': 'aes128gcm',
     'Content-Type': 'application/octet-stream',
     TTL: String(opts.ttl ?? 6 * 3600),
-    Urgency: 'normal',
+    // 12/23 갤럭시: normal이면 꺼져 있던 크롬이 깨어나도 처리를 '나중 작업'으로 미뤄 알림이 안 떴다(6분 넘게).
+    // roovi 푸시는 언제나 사람이 볼 알림을 띄우므로 high(FCM 높은 우선순위)
+    Urgency: 'high',
     Authorization: await vapidHeader(sub.endpoint, vapid.publicKey, vapid.privateKey, vapid.subject),
   };
   // 같은 topic은 아직 기기에 안 닿았으면 새것으로 바뀐다(32자 이하, 영문·숫자·-_)
