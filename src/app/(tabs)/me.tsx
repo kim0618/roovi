@@ -51,11 +51,11 @@ export default function Me() {
   return (
     <Screen tab="me" back={false} title="나">
       <Pressable onPress={() => pushOnce('/settings/profile')} accessibilityRole="button" accessibilityLabel="프로필 수정" style={st.profile}>
-        <Avatar user={me} size={60} />
+        <Avatar user={me} size={48} />
         <View style={{ flex: 1, gap: 3 }}>
           <Text style={st.name}>{me.name}</Text>
         </View>
-        <Ionicons name="chevron-forward" size={18} color={theme.faint} />
+        <Ionicons name="chevron-forward" size={14} color={theme.faint} />
       </Pressable>
 
       {/* 나의 일주일 */}
@@ -137,7 +137,7 @@ function Group({ items }: { items: { icon: Icon; label: string; to?: string; onP
     <View style={st.group}>
       {items.map((it, i) => (
         <Pressable key={it.label} onPress={() => (it.onPress ? it.onPress() : pushOnce(it.to as never))} accessibilityRole="button" style={({ pressed }) => [st.item, i > 0 && st.itemLine, pressed && { opacity: 0.6 }]}>
-          <Ionicons name={it.icon} size={19} color={theme.text} />
+          <Ionicons name={it.icon} size={17} color={theme.text} />
           <Text style={st.itemText}>{it.label}</Text>
           <Ionicons name="chevron-forward" size={16} color={theme.faint} />
         </Pressable>
@@ -147,19 +147,19 @@ function Group({ items }: { items: { icon: Icon; label: string; to?: string; onP
 }
 
 const st = StyleSheet.create({
-  profile: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  name: { color: theme.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
-  meta: { color: theme.sub, fontSize: 13 },
-  section: { color: theme.sub, fontSize: 13, fontWeight: '700' },
+  profile: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  name: { color: theme.text, fontSize: 17, fontWeight: '800', letterSpacing: -0.3 },
+  meta: { color: theme.sub, fontSize: 12 },
+  section: { color: theme.sub, fontSize: 12, fontWeight: '700' },
   week: { flexDirection: 'row', gap: 5 },
   cell: { width: '100%', aspectRatio: 0.8, borderRadius: 7, backgroundColor: theme.fill, overflow: 'hidden' },
   more: { position: 'absolute', right: 3, bottom: 3, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
   moreText: { color: '#fff', fontSize: 10, fontWeight: '700' },
-  day: { color: theme.faint, fontSize: 11 },
-  group: { borderRadius: 14, backgroundColor: theme.fill, overflow: 'hidden' },
-  item: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 50, paddingHorizontal: 14 },
+  day: { color: theme.faint, fontSize: 10 },
+  group: { borderRadius: 12, backgroundColor: theme.fill, overflow: 'hidden' },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, paddingHorizontal: 13 },
   itemLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.line },
-  itemText: { flex: 1, color: theme.text, fontSize: 15 },
-  plain: { height: 44, justifyContent: 'center', paddingHorizontal: 4 },
-  plainText: { color: theme.text, fontSize: 15 },
+  itemText: { flex: 1, color: theme.text, fontSize: 14 },
+  plain: { height: 38, justifyContent: 'center', paddingHorizontal: 4 },
+  plainText: { color: theme.text, fontSize: 14 },
 });
