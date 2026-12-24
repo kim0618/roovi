@@ -74,11 +74,11 @@ function Check({ on, big }: { on: boolean; big?: boolean }) {
 }
 
 const st = StyleSheet.create({
-  allRow: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 60, paddingHorizontal: 16, borderRadius: 14, borderWidth: 1, borderColor: theme.line, marginTop: 8, marginBottom: 6 },
-  allText: { color: theme.text, fontSize: 17, fontWeight: '800' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, minHeight: 52 },
-  rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
-  label: { color: theme.text, fontSize: 15 },
-  req: { color: theme.faint, fontSize: 12 },
-  desc: { color: theme.sub, fontSize: 12 },
+  allRow: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 52, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: theme.line, marginTop: 8, marginBottom: 6 },
+  allText: { color: theme.text, fontSize: 15, fontWeight: '800' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, minHeight: 46 },
+  rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
+  label: { color: theme.text, fontSize: 14 },
+  req: { color: theme.faint, fontSize: 11 },
+  desc: { color: theme.sub, fontSize: 11 },
 });

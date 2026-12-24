@@ -9,12 +9,13 @@ import { theme } from '@/ui/kit';
  */
 export function LegalText({ doc, small }: { doc: LegalDoc; small?: boolean }) {
   return (
-    <View style={{ gap: 12 }}>
+    // 12/24 사용자 "약관·방침 내용도 다 작게": 화면 13 → 12, 가입 동의 12 → 11
+    <View style={{ gap: 10 }}>
       {doc.map((sec) => (
-        <View key={sec.h} style={{ gap: 4 }}>
-          <Text style={{ color: theme.text, fontSize: small ? 12 : 13, lineHeight: small ? 18 : 20, fontWeight: '600' }}>{sec.h}</Text>
+        <View key={sec.h} style={{ gap: 3 }}>
+          <Text style={{ color: theme.text, fontSize: small ? 11 : 12, lineHeight: small ? 16 : 18, fontWeight: '600' }}>{sec.h}</Text>
           {sec.p.map((line) => (
-            <Text key={line} style={{ color: theme.sub, fontSize: small ? 12 : 13, lineHeight: small ? 18 : 20 }}>
+            <Text key={line} style={{ color: theme.sub, fontSize: small ? 11 : 12, lineHeight: small ? 16 : 18 }}>
               {line}
             </Text>
           ))}

@@ -9,8 +9,11 @@ export default function Legal() {
       <SectionTitle>이용약관</SectionTitle>
       <LegalText doc={TERMS} />
       <SectionTitle>개인정보처리방침</SectionTitle>
+      {/* 12/24 사용자: 베타 열람 안내는 방침 1번 앞에(전에는 맨 아래) */}
+      <T sub small style={{ fontSize: 12, lineHeight: 18 }}>
+        {BETA_VIEW}
+      </T>
       <LegalText doc={PRIVACY} />
-      <T sub small>{BETA_VIEW}</T>
     </Screen>
   );
 }
