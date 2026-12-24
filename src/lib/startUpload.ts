@@ -19,7 +19,7 @@ import { pushOnce } from '@/lib/nav';
  */
 /** 누른 버튼의 화면(창) 기준 위치: 메뉴를 그 바로 아래 오른쪽 끝 맞춤, align 'beside'면 그 칸 오른쪽 옆에 위 끝 맞춤(자리가 모자라면 아래 왼쪽), 'center'면 바로 아래 가운데 */
 export type AnchorRect = { x: number; y: number; w: number; h: number; align?: 'beside' | 'center' };
-/** onText: 새로 올릴 때만 "글만 쓰기" 줄(12/24). 사진 바꾸기·프로필·대표 사진 메뉴에는 없다 */
+/** onText: 새로 올릴 때만 "글 남기기" 줄(12/24). 사진 바꾸기·프로필·대표 사진 메뉴에는 없다 */
 type Sheet = { open: boolean; title?: string; roomName?: string; anchor?: 'top' | 'avatar' | AnchorRect; onPick?: (uri: string) => void; onRemove?: () => void; onText?: () => void };
 const sheet: { now: Sheet } = { now: { open: false } };
 const listeners = new Set<() => void>();

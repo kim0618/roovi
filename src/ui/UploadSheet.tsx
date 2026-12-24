@@ -9,7 +9,7 @@ import { theme } from '@/ui/kit';
 
 /**
  * + 를 누르면 + 버튼 바로 위(룸 제목 줄의 + 올리기면 바로 아래)에 뜨는 작은 메뉴 (화면 틀 안에서만 덮는다)
- * 룸 밖(룸 목록·아래 탭)에서 룸을 정해 열었으면 맨 위에 룸 이름 한 줄(룸 안에서는 이미 아는 룸이라 뺌), 그 아래 [촬영] [앨범에서 고르기] [글만 쓰기](새로 올릴 때만, 12/24). 닫기는 바깥 누르기
+ * 룸 밖(룸 목록·아래 탭)에서 룸을 정해 열었으면 맨 위에 룸 이름 한 줄(룸 안에서는 이미 아는 룸이라 뺌), 그 아래 [촬영] [앨범에서 고르기] [글 남기기](새로 올릴 때만, 12/24). 닫기는 바깥 누르기
  */
 export function UploadSheet() {
   const { open } = useUploadSheet();
@@ -53,7 +53,7 @@ function Menu() {
         {onText && (
           <>
             <View style={st.rule} />
-            <Item icon="create-outline" label="글만 쓰기" onPress={() => dismiss(onText)} />
+            <Item icon="create-outline" label="글 남기기" onPress={() => dismiss(onText)} />
           </>
         )}
         {onRemove && (
