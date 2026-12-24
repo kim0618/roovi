@@ -13,14 +13,35 @@ Claude의 메모리는 PC마다 따로라서, **작업 규칙과 현재 위치�
 git clone https://github.com/kim0618/roovi.git
 cd roovi
 npm install
-npm run web            # http://localhost:8095
+npm run web            # http://localhost:8095 (8080은 쓰지 않는다)
 ```
 
 - Node 24, npm 11에서 만들었다(`node -v`로 확인)
-- 서버 없음. 데이터는 전부 가짜(`src/data/mock.ts`), 새로 고침하면 처음으로 돌아간다
-- `http://localhost:8095/dev`: 화면 목록, 상태 전환(업로드 차단, 10장 다 씀, 연결 끊김), 밝은 화면/다크·메인 컬러 후보 전환
-- 첫 화면 연출은 앱을 켜고 한 번만 나온다. 다시 보려면 새로 고침
-- 비밀 키 없음. 기능 구현 단계에서 Supabase 키가 생기면 `.env`에만 넣고(저장소에 안 올라감) 대화에 붙여 넣지 않는다
+- `http://localhost:8095/dev`: 화면 목록, 시험 계정 전환
+
+### 다른 PC에서 이어 하기 (12/24 정리)
+
+저장소만 받으면 코드·문서·마이그레이션·시험은 다 있다. **아래 비밀 값 파일 4개는 저장소에 없으니 원래 PC에서 직접 옮긴다**(USB·비밀번호 관리자 등. git·메신저·대화에 붙여 넣지 않는다).
+
+| 파일 | 들어 있는 것 | 없으면 |
+|---|---|---|
+| `.env` | Supabase 주소·공개 키, Worker 주소, VAPID 공개 키, 카카오·Google 로그인 키, 시험 계정 로그인(`EXPO_PUBLIC_DEV_LOGINS`) | 앱이 가짜 데이터로 뜸 |
+| `worker/.dev.vars` | Supabase 비밀 키·JWT 비밀, 사진 서명 키, VAPID 비밀 키, ADMIN_ORIGIN | 로컬 Worker·세션 만들기·관리 시험 안 됨 |
+| `supabase/.env.db.local` | DB 접속 주소(비밀번호 포함) | 마이그레이션·psql·백업 안 됨 |
+| `admin-web/.env.local` | 관리자 웹 아이디·비밀번호 | 관리자 웹 자동 채우기 안 됨 |
+
+개발 서버와 운영은 **같은 DB**(roovi-dev)를 쓴다. 마이그레이션을 입히면 운영에도 바로 들어가니 옛 앱이 깨지지 않게(인자 기본값 등) 만든다.
+
+PC에 따로 깔 것(저장소 밖):
+- DB 시험·마이그레이션 도구: `mkdir -p ~/tools/roovi-db && cd ~/tools/roovi-db && npm init -y && npm i embedded-postgres@17.12.0-beta.19 pg` → `DB_TOOLS=~/tools/roovi-db node scripts/db/test.mjs`(12/24 412개), 공용 DB에 입히기 `DB_TOOLS=~/tools/roovi-db node scripts/db/apply-remote.mjs`
+- psql(직접 조회·백업): 이 PC는 PostgreSQL 17 클라이언트 deb를 `~/tools/pg17`에 풀어 `LD_LIBRARY_PATH=$PG/usr/lib/x86_64-linux-gnu $PG/usr/lib/postgresql/17/bin/psql "$SUPABASE_DB_URL"`로 씀(`supabase/.env.db.local`을 `set -a; . 파일; set +a`로 읽음). 아무 psql 17이면 됨
+- 배포: `npx wrangler login`(Cloudflare 계정) 뒤 앱 웹 `WORKER_URL=https://roovis-api.pages.dev scripts/deploy-web.sh`, Worker `cd worker && npx wrangler deploy`. 관리자 웹은 배포 안 함, `bash scripts/admin.sh` → http://127.0.0.1:8096
+- 푸시: GitHub 인증. WSL에선 윈도우 GCM으로 `git -c credential.helper="/mnt/c/Program\ Files/Git/mingw64/bin/git-credential-manager.exe" push`
+- 화면 시험: `npm i -D playwright-core`(저장소에 안 넣음), 아래 "화면 시험"
+
+시험 도우미(12/24 저장소로 옮김):
+- `node scripts/dev/make-session.mjs <사용자 id> <파일>`: 시험 계정 세션을 파일로(비밀번호 안 바꿈). 브라우저 localStorage에 key = JSON(value)로 넣으면 그 사람으로 로그인. 쓴 뒤 파일 지우기
+- `node scripts/phone/phone.mjs scan|tabs|soft|go|eval`: 갤럭시 크롬 무선 시험(사용법은 파일 맨 위). 개발 서버를 통째로 새로 불러오면 무선 디버깅이 끊길 수 있어 화면 이동은 `soft`(앱 안 이동)로
 
 ### 확인 명령
 
