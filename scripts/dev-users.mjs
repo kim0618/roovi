@@ -1,3 +1,4 @@
+// ※ 12/24: 계정 A·B·C는 이미 있음(T에이·T비·T씨). 다시 돌리지 않는다(docs/07-handoff.md 5절)
 // 개발용 Supabase에 시험 계정 A·B·C를 만든다(03-phase0 A-1). 메일 발송 없음.
 // 실행: SUPABASE_URL=... SUPABASE_SECRET_KEY=... node scripts/dev-users.mjs
 //   서비스 키는 대화에 붙이지 말고 터미널에서 직접 넣는다. 출력된 EXPO_PUBLIC_DEV_LOGINS 줄을 .env에 넣는다.
