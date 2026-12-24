@@ -200,7 +200,18 @@ export function PaperPicker({ value, onChange }: { value: number; onChange: (n: 
 /** 글 카드 글씨 크기(칸 폭 320 기준): 짧을수록 크게. 올리기·수정 칸도 같은 규칙 */
 export const textShotSize = (text: string) => {
   const n = Array.from(text).length;
-  return n <= 12 ? 40 : n <= 30 ? 32 : n <= 55 ? 27 : 23;
+  const byChars = n <= 12 ? 40 : n <= 30 ? 32 : n <= 55 ? 27 : 23;
+  // 줄바꿈으로 줄이 많으면 글자가 적어도 작게(5줄이 카드 안에 들게)
+  const lines = text.split('\n').length;
+  const byLines = lines <= 2 ? 40 : lines === 3 ? 32 : lines === 4 ? 27 : 23;
+  return Math.min(byChars, byLines);
+};
+
+/** 글 카드 줄 수 한도(12/24 사용자 "줄바꿈은 못해?"): 엔터로 줄을 바꾸되 5줄까지, 넘는 줄바꿈은 지운다 */
+export const TEXT_MAX_LINES = 5;
+const keepLines = (t: string) => {
+  const parts = t.split('\n');
+  return parts.length > TEXT_MAX_LINES ? parts.slice(0, TEXT_MAX_LINES - 1).join('\n') + '\n' + parts.slice(TEXT_MAX_LINES - 1).join('') : t;
 };
 
 /** 글 카드 안에서 바로 쓰는 칸(올리기·수정). 같은 글씨의 보이지 않는 글로 높이를 재서 줄이 늘면 칸도 늘어난다 */
@@ -223,18 +234,19 @@ export function TextShotInput({ value, onChange, label, placeholder, max = 80, p
   }, []);
   const size = textShotSize(value);
   const font = { fontFamily: HAND_FONT, fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: 'center' as const };
+  // 카드 어디를 눌러도 글 칸으로(12/24 "안써지는데": 숨은 높이 재기 글자가 글 칸을 덮어 터치를 가로챘고, 글 칸 밖 빈 곳은 눌러도 반응이 없었다)
   return (
-    <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 22 }]}>
+    <Pressable onPress={() => ref.current?.focus()} accessible={false} style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 22 }, Platform.OS === 'web' && ({ cursor: 'text' } as object)]}>
       {pp.rule && y !== undefined && <Rules y={y} lh={font.lineHeight} color={pp.rule} />}
-      <Text style={[font, { position: 'absolute', left: 22, right: 22, opacity: 0 }]} onLayout={(e) => setH(e.nativeEvent.layout.height)} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+      <Text style={[font, { position: 'absolute', left: 22, right: 22, opacity: 0, pointerEvents: 'none' }]} onLayout={(e) => setH(e.nativeEvent.layout.height)} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
         {(value || placeholder) + '\u200b'}
       </Text>
       <TextInput
         value={value}
-        onChangeText={(t) => onChange(t.replace(/\n/g, ''))}
+        onChangeText={(t) => onChange(keepLines(t))}
         multiline
         autoFocus
-        submitBehavior="blurAndSubmit"
+        submitBehavior="newline"
         placeholder={placeholder}
         placeholderTextColor={pp.ink === INK ? 'rgba(59,47,39,0.45)' : 'rgba(243,237,226,0.45)'}
         maxLength={max}
@@ -244,9 +256,9 @@ export function TextShotInput({ value, onChange, label, placeholder, max = 80, p
         scrollEnabled={false}
         ref={ref}
         onLayout={(e) => setY(e.nativeEvent.layout.y)}
-        style={[font, { color: pp.ink, paddingVertical: 0, height: h || undefined, maxHeight: '100%' }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none', overflow: 'hidden' } as object)]}
+        style={[font, { color: pp.ink, width: '100%', paddingVertical: 0, height: h || undefined, maxHeight: '100%' }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none', overflow: 'hidden' } as object)]}
       />
-    </View>
+    </Pressable>
   );
 }
 

@@ -9,7 +9,7 @@ import { shortLabel, weekdayOf } from "@/lib/day";
 import { closeSheet, showSheet } from "@/lib/overlay";
 import { saveToLibrary } from "@/lib/saveNative";
 import { captureStory } from "@/lib/storyShot";
-import { INK, notify, PAPER, paperOf, POLA_PHOTO_H as PHOTO_H, theme, WORDMARK_FONT } from "@/ui/kit";
+import { INK, notify, PAPER, paperOf, POLA_PHOTO_H as PHOTO_H, textShotSize, theme, WORDMARK_FONT } from "@/ui/kit";
 
 /** saved: 내려받음(앱은 사진첩에 넣음), shared: 공유 창에서 골랐음, cancel: 공유 창을 닫음, denied: 앱에서 사진 권한을 안 줌, fail: 실패 */
 export type SaveResult = "saved" | "shared" | "cancel" | "denied" | "fail";
@@ -409,8 +409,7 @@ export async function saveStoryImage(
           g.fillStyle = pp.bg;
           g.fillRect(card.pad, card.pad, side, photoH);
           const text = e.text ?? "";
-          const n = Array.from(text).length;
-          const size = (n <= 12 ? 40 : n <= 30 ? 32 : n <= 55 ? 27 : 23) * (side / 240);
+          const size = textShotSize(text) * (side / 240);
           g.font = `${size}px "${HAND}"`;
           g.textAlign = "center";
           g.textBaseline = "middle";
@@ -515,8 +514,11 @@ export async function saveStoryImage(
 }
 
 /** 칸 폭에 맞춰 줄을 나눈다: 띄어쓰기에서 먼저, 한 낱말이 칸보다 길면 글자 단위로 */
-function wrap(g: CanvasRenderingContext2D, text: string, max: number) {
+function wrap(g: CanvasRenderingContext2D, text: string, max: number): string[] {
   const out: string[] = [];
+  // 글 카드 줄바꿈(12/24): 문단마다 따로 접는다. 빈 줄도 한 줄로 남긴다
+  const paras = text.split("\n");
+  if (paras.length > 1) return paras.flatMap((p) => (p.trim() ? wrap(g, p, max) : [""]));
   let line = "";
   for (const word of text.split(" ")) {
     const next = line ? `${line} ${word}` : word;

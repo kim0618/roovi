@@ -12,7 +12,7 @@ export async function loadRoomWidgetData(): Promise<RoomWidgetData | null> {
     roomId: r.room.id,
     roomName: r.room.name,
     photo: r.recent.find((x) => x.photo)?.photo ?? '',
-    last: r.lastPost ? (r.lastPost.message ? `${who}: ${r.lastPost.message}` : `${who}님이 사진을 올렸어요`) : undefined,
+    last: r.lastPost ? (r.lastPost.message ? `${who}: ${r.lastPost.message.replace(/\s*\n\s*/g, ' ')}` : `${who}님이 사진을 올렸어요`) : undefined,
     unseen: r.unseen,
   };
 }

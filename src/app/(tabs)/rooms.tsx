@@ -83,7 +83,9 @@ function RoomCard({ r }: { r: RoomSummary }) {
   const coverText = first?.text;
   const isNew = now() - r.room.createdAt < 24 * 3600 * 1000;
   const members = r.isPersonal ? '개인' : `${r.memberCount}명`;
-  const last = r.lastPost && (r.isPersonal ? r.lastPost.message || '사진' : `${r.lastPost.author.name}: ${r.lastPost.message || '사진'}`);
+  // 글 카드는 줄바꿈이 있을 수 있어 한 줄로 펴서 보여 준다
+  const lastMsg = r.lastPost?.message.replace(/\s*\n\s*/g, ' ');
+  const last = r.lastPost && (r.isPersonal ? lastMsg || '사진' : `${r.lastPost.author.name}: ${lastMsg || '사진'}`);
   const open = () => pushOnce(`/room/${r.room.id}`);
 
   if (!cover && coverText === undefined) {
