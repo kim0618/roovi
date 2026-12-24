@@ -219,15 +219,29 @@ async function render() {
 }
 
 /** 큰 화면 사진: 틀을 사진 비율에 맞춰 검은 여백 없이, 설명은 사진 아래쪽에 겹쳐서. 누르면 화면 가득 */
-function framed(viewer, url, alt, caption, text) {
+function framed(viewer, url, alt, caption, text, paper) {
   viewer.classList.remove('full');
   viewer.replaceChildren(h('div', { class: 'frame' },
-    url ? h('img', { src: url, alt, onclick: () => viewer.classList.toggle('full') }) : h('div', { class: 'tcard' }, text ?? ''),
+    url ? h('img', { src: url, alt, onclick: () => viewer.classList.toggle('full') }) : tcard(text, paper),
     ...(caption ? [h('div', { class: 'cap small' }, caption)] : [])));
 }
 
 /** 사진 응답을 화면 주소로. 글만 올린 카드는 서버가 204(사진 파일 없음)를 주므로 null */
 const shot = async (res) => (res.status === 204 ? null : URL.createObjectURL(await res.blob()));
+
+/** 글 카드 종이(앱 kit TEXT_PAPERS와 같은 번호·색, 12/24): 0 크림 1 공책 2 연분홍 3 하늘 4 연두 5 먹색 */
+const PAPERS = [
+  { bg: '#F1EADF', ink: '#3B2F27' },
+  { bg: '#FFFDF8', ink: '#3B2F27', ruled: true },
+  { bg: '#F6DCD6', ink: '#3B2F27' },
+  { bg: '#D9E6EF', ink: '#3B2F27' },
+  { bg: '#DFEAD3', ink: '#3B2F27' },
+  { bg: '#2B2A2F', ink: '#F3EDE2' },
+];
+function tcard(text, paper) {
+  const p = PAPERS[paper ?? 0] ?? PAPERS[0];
+  return h('div', { class: p.ruled ? 'tcard ruled' : 'tcard', style: `background-color:${p.bg};color:${p.ink}` }, text ?? '');
+}
 
 // ---------- 신고 탭: 처리할 신고, 처리한 신고, 정지된 사람 ----------
 
@@ -337,7 +351,7 @@ async function reportView(id) {
     worker('/admin/report-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ report: r.id }) })
       .then(shot)
       .then((url) => {
-        framed(viewer, url, '신고된 사진', null, photo.message);
+        framed(viewer, url, '신고된 사진', null, photo.message, photo.paper);
         // 글만 올린 카드면(사진 파일 없음 204) 화면의 "사진" 말을 "글"로(12/24)
         if (!url) {
           isText = true;
@@ -347,8 +361,8 @@ async function reportView(id) {
       .catch((err) => viewer.replaceChildren(h('div', { class: 'gate' }, h('span', { class: 'faint' }, say(err)))));
   }
   /** 왼쪽 큰 화면에 사진과 설명 */
-  const showInViewer = (url, caption, text) => {
-    framed(viewer, url, '사진', caption, text);
+  const showInViewer = (url, caption, text, paper) => {
+    framed(viewer, url, '사진', caption, text, paper);
   };
   // 신고된 사람의 최근 사진(그 사람이 올린 것만). 처리 전 신고면 바로 받는다
   const authorBox = h('div', {});
@@ -368,11 +382,11 @@ async function reportView(id) {
       worker('/admin/report-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ report: r.id, image: ph.image }) })
         .then(shot)
         .then((url) => {
-          cell.prepend(url ? h('img', { src: url, alt: '' }) : h('div', { class: 'tcard' }, ph.message ?? ''));
+          cell.prepend(url ? h('img', { src: url, alt: '' }) : tcard(ph.message, ph.paper));
           cell.addEventListener('click', () => {
             grid.querySelectorAll('.thumb.on').forEach((x) => x.classList.remove('on'));
             cell.classList.add('on');
-            showInViewer(url, [time(ph.posted_at), ph.rooms, url ? ph.message : '글'].filter(Boolean).join(' · '), ph.message);
+            showInViewer(url, [time(ph.posted_at), ph.rooms, url ? ph.message : '글'].filter(Boolean).join(' · '), ph.message, ph.paper);
           });
         })
         .catch(() => cell.append(h('span', { class: 'small faint' }, '못 불러옴')));
@@ -567,8 +581,8 @@ async function roomView(id) {
     return app.replaceChildren(header('rooms'), h('a', { href: '#/rooms', class: 'small sub' }, '← 룸'), h('div', { style: 'margin-top:12px' }, empty(say(e))));
   }
   const viewer = h('div', { class: 'viewer' }, h('div', { class: 'gate' }, h('span', { class: 'faint' }, r.posts.length ? '불러오는 중' : '지금 보이는 사진이 없어요')));
-  const show = (url, caption, text) => {
-    framed(viewer, url, '사진', caption, text);
+  const show = (url, caption, text, paper) => {
+    framed(viewer, url, '사진', caption, text, paper);
   };
   const caption = (p) => [p.author?.name ?? '탈퇴한 사람', time(p.created_at), p.message, p.comments ? `댓글 ${p.comments}` : '', p.reactions ? `반응 ${p.reactions}` : ''].filter(Boolean).join(' · ');
   const grid = h('div', { class: 'thumbs' });
@@ -579,11 +593,11 @@ async function roomView(id) {
     worker('/admin/image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: p.image }) })
       .then(shot)
       .then((url) => {
-        cell.prepend(url ? h('img', { src: url, alt: '' }) : h('div', { class: 'tcard' }, p.message ?? ''));
+        cell.prepend(url ? h('img', { src: url, alt: '' }) : tcard(p.message, p.paper));
         const pick = () => {
           grid.querySelectorAll('.thumb.on').forEach((x) => x.classList.remove('on'));
           cell.classList.add('on');
-          show(url, url ? caption(p) : caption({ ...p, message: '글' }), p.message);
+          show(url, url ? caption(p) : caption({ ...p, message: '글' }), p.message, p.paper);
         };
         cell.addEventListener('click', pick);
         if (i === 0) pick();

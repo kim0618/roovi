@@ -461,6 +461,7 @@ DB 설계와 보안 시험은 [09-db.md](09-db.md), 원칙은 [04-security.md](0
 - `create_text_post(p_rooms, p_message, p_paper smallint default 0)`: 옛 두 인자 함수를 지우고 다시 만듦. 번호 없이 부르는 옛 앱은 크림(0). 0~5 밖이면 `bad_paper`.
 - 앱: 원격 posts select에 paper, `createTextPost(roomIds, message, paper)`.
 - 시험: 번호 없이 0, 6 거부, 3 저장(scripts/db/test.mjs [글]).
+- 관리자 웹(12/24, 20261224040000_admin_text_paper): `admin_report`의 photo, `admin_author_photos`, `admin_room`의 posts에 `paper`(같은 한 장은 첫 게시물 것). 형식은 그대로 json이라 옛 관리자 웹도 그대로 동작.
 
 ### 글만 올리기 운영 배포·에뮬레이터 심층 시험 (12/24)
 - 운영 배포: 앱 웹(4번, 아래 고침 포함)·Worker(`7616f2c0`). DB는 앞서 적용. 관리자 웹은 이 PC `dist-admin` 다시 만듦.
