@@ -156,3 +156,4 @@ node scripts/e2e/responsive.cjs <캡처폴더>   # /dev 화면 전부 × 320·39
 - 넓은 화면에서는 앱이 가운데 칸(최대 480)에 있어서, `measureInWindow` 값에서 root 위치를 빼서 쓴다
 - 웹에서 Animated는 `useNativeDriver: false` (`Platform.OS !== 'web'`일 때만 true)
 - 패키지는 `npx expo install`로 넣는다 (SDK 58에 맞는 버전)
+- 12/24 알림 두 번 오던 것: 개발 주소 탭이 같은 DB에 구독을 저절로 저장한 탓. 개발 주소 자동 저장을 막고 그 구독을 지움(11-server.md "알림이 두 번 오던 것"). 운영 배포 전

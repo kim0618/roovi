@@ -58,7 +58,12 @@ export async function disablePush(remove: (endpoint: string) => Promise<unknown>
 }
 
 /** 이미 켜 둔 기기면 서버 기록을 다시 맞춘다(다른 계정으로 로그인했거나 브라우저가 구독을 바꾼 경우) */
+// 개발 서버(localhost 등)는 운영과 같은 DB를 쓴다. 열 때마다 저절로 구독을 저장하면 그 계정에 기기가 하나 더 생겨
+// 운영 알림이 폰 크롬(개발 주소)과 홈 화면 앱(운영)으로 두 번 왔다(12/24). 개발 주소에서는 설정에서 직접 켤 때만 저장한다
+const devHost = () => /^(localhost|127\.|10\.|192\.168\.)/.test(location.hostname);
+
 export async function syncPush(save: Save) {
+  if (devHost()) return;
   if (!KEY || !supported() || Notification.permission !== 'granted') return;
   const sub = await current();
   if (!sub) return;
