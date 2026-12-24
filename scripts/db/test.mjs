@@ -86,7 +86,7 @@ try {
   await rejects('가입 전 사용자는 룸 생성 불가', () => createRoom(N, '룸'), /no_profile/);
 
   // ---------- 비로그인 D ----------
-  const TABLES = ['profiles', 'rooms', 'room_members', 'invites', 'images', 'posts', 'reactions', 'comments', 'blocks', 'reports', 'notifications', 'story_picks', 'story_saves', 'room_reads'];
+  const TABLES = ['profiles', 'rooms', 'room_members', 'invites', 'images', 'posts', 'reactions', 'comments', 'blocks', 'reports', 'notifications', 'story_saves', 'room_reads'];
   for (const t of TABLES) await rejects(`비로그인: ${t} 읽기 거부`, () => as('anon', `select * from public.${t} limit 1`), /permission denied/);
   const anonFns = await rows(
     'anon',
@@ -364,16 +364,9 @@ try {
   await as(A, 'select public.delete_post($1)', [m3]);
   ok('모든 룸에서 지우면 파일 삭제 대상', (await su('select status from public.images where id = $1', [multi.image])).rows[0].status === 'purge');
 
-  // ---------- STORY 대표 사진 ----------
+  // ---------- STORY 저장 표시 (대표 사진 고르기는 아래 [STORY 고르기], story_picks 표는 12/24 지움) ----------
   const pS = (await upload(A, [R1], 'STORY용')).posts[0];
   const dateP2 = (await su('select record_date::text d from public.posts where id = $1', [pS])).rows[0].d;
-  await as(B, 'insert into public.story_picks (room_id, record_date, author_id, post_id) values ($1, $2, $3, $4)', [R1, dateP2, A.id, pS]);
-  ok('대표 사진 바꾸기 저장', (await rows(B, 'select post_id from public.story_picks')).length === 1);
-  await as(B, 'insert into public.story_picks (room_id, record_date, author_id, post_id) values ($1, $2, $3, $4) on conflict (user_id, room_id, record_date, author_id) do update set post_id = excluded.post_id', [R1, dateP2, A.id, pS]);
-  ok('대표 사진 다시 바꾸기(덮어쓰기)', true);
-  await rejects('다른 사람 사진을 그 사람 대표로 거부', () => as(B, 'insert into public.story_picks (room_id, record_date, author_id, post_id) values ($1, $2, $3, $4)', [R1, dateP2, C.id, pS]), /row-level security/);
-  const pC = (await upload(C, [R2], 'C 룸')).posts[0];
-  await rejects('볼 수 없는 사진을 대표로 거부', () => as(B, 'insert into public.story_picks (room_id, record_date, author_id, post_id) values ($1, $2, $3, $4)', [R2, dateP2, C.id, pC]), /row-level security/);
   await rejects('남의 룸 STORY 저장 표시 거부', () => as(B, 'insert into public.story_saves (room_id, record_date) values ($1, $2)', [R2, dateP2]), /row-level security/);
 
   // ---------- 만료·정리 ----------

@@ -49,7 +49,7 @@ const PRIV_SQL = `
   select 'rls ' || n.nspname || '.' || c.relname || ' ' || c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind = 'r'
   order by 1`;
-const COUNT_TABLES = ['auth.users', 'auth.identities', 'public.profiles', 'public.rooms', 'public.room_members', 'public.invites', 'public.images', 'public.posts', 'public.reactions', 'public.comments', 'public.blocks', 'public.reports', 'public.notifications', 'public.story_picks', 'private.push_subs', 'private.notify_prefs', 'private.r2_trash', 'private.admins', 'private.settings', 'private.activity_days'];
+const COUNT_TABLES = ['auth.users', 'auth.identities', 'public.profiles', 'public.rooms', 'public.room_members', 'public.invites', 'public.images', 'public.posts', 'public.reactions', 'public.comments', 'public.blocks', 'public.reports', 'public.notifications', 'private.push_subs', 'private.notify_prefs', 'private.r2_trash', 'private.admins', 'private.settings', 'private.activity_days'];
 
 async function q(conn, sql) {
   const c = new pg.Client(conn);

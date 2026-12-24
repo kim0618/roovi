@@ -420,3 +420,9 @@ DB 설계와 보안 시험은 [09-db.md](09-db.md), 원칙은 [04-security.md](0
 - 댓글 칸 위 크롬 열쇠·카드·위치 줄: 한 줄 칸(input)에만 뜸 → 댓글 칸을 여러 줄 칸(보이는 건 한 줄, 줄바꿈 글자 제거)으로. 웹 여러 줄 칸은 엔터를 보내기로 안 쳐서 `onKeyPress`로 직접 보냄(한글 조합 중 엔터 제외). 폰 확인: 줄 안 뜸, 자판 엔터로 보내지고 자판 그대로
 - 카톡 초대 카드 그림 잘림(사용자 휴대폰): 카톡이 2:1(800x400) 그림을 가운데만 정사각형 가깝게 잘라 roovi 글씨가 "ovi"로 보임. 카카오 문서엔 피드 그림 비율 규칙이 없음 → 정사각형 `public/kakao-invite-sq.png`(800x800, 사진 셋 위·글씨 아래 가운데, 원본 `C:\Users\jinsung\Downloads\claude-chrome\pw\kcard\card-sq.py`) + `imageWidth/imageHeight 800`. 카톡이 같은 주소 그림을 기억하므로 새 파일 이름, 옛 `kakao-invite.png`는 이미 보낸 카드용으로 남김. localhost는 카카오 도메인 등록이 안 돼 배포 뒤 확인 → 12/24 사용자가 "나와의 채팅"으로 받은 카드에서 사진 셋·roovi 글씨·문구 모두 보임 확인. 시험 중 주의: 사용자 카톡에 비밀번호 잠금이 있어 다른 앱에서 부를 때마다 잠금 화면(캡처도 검게 나옴), 비밀번호는 사용자가 넣음
 - 확인만 한 것: 반응(하트·🎉 DB), 댓글, STORY 저장(다운로드 폴더 jpg). 시험 뒤 정리: 대학 동기 12/23 시험 글 지움(댓글·반응은 글과 함께 숨음), 폰 roovitest 앨범·STORY jpg 지움 사진 고르기 창이 여러 장 선택을 허용하지만 한 장만 쓰임(결정 필요)
+
+## story_picks 표 지움 (12/24)
+
+예전 "보는 사람이 STORY 대표 사진을 바꿈" 표. 12/22 올린 사람이 고르는 방식(`posts.story_pick`, `set_story_post`)으로 바뀌고 새 앱이 12/23 운영에 올라가 아무도 안 씀(행 0개).
+- 마이그레이션 `20261224000000_drop_story_picks.sql`: 이 표를 쓰던 `private.depart`(룸 나가기)·`public.run_maintenance`(매일 정리)에서 그 줄만 빼고 다시 만든 뒤 `drop table`. 함수 본문은 운영 DB의 지금 정의를 그대로 가져와 한 줄만 뺌
+- 시험 코드에서도 뺌(`scripts/db/test.mjs` 표 목록·옛 대표 사진 시험, `scripts/e2e/remote-flow.mjs`, `scripts/backup/restore-test.mjs`). 로컬 DB 시험 392개 통과 뒤 공용 DB에 적용, 표 없음·이 표를 부르는 함수 0개 확인

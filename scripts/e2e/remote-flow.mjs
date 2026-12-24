@@ -68,10 +68,6 @@ ok(imgC.status >= 400, 'C는 서명받아도 사진 못 받음', String(imgC.sta
 const forged = (sB.urls?.[postId] ?? '').replace(`u=${B.id}`, `u=${C.id}`);
 ok((await fetch(forged)).status >= 400, '주소의 보는 사람 바꿔치기 거부');
 
-const pick = await B.sb.from('story_picks').upsert({ room_id: room.data, record_date: (await B.sb.from('posts').select('record_date').eq('id', postId)).data[0].record_date, author_id: A.id, post_id: postId }, { onConflict: 'user_id,room_id,record_date,author_id' });
-ok(!pick.error, 'B STORY 대표 사진 고르기(upsert)', pick.error?.message ?? '');
-const pick2 = await B.sb.from('story_picks').upsert({ room_id: room.data, record_date: (await B.sb.from('posts').select('record_date').eq('id', postId)).data[0].record_date, author_id: A.id, post_id: postId }, { onConflict: 'user_id,room_id,record_date,author_id' });
-ok(!pick2.error, '같은 칸 다시 고르기(upsert 갱신 경로)', pick2.error?.message ?? '');
 
 const noAuth = await fetch(W + '/sign', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: '{"posts":[]}' });
 ok(noAuth.status === 401, '토큰 없이 Worker 거부', String(noAuth.status));
