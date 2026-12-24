@@ -9,7 +9,7 @@ import { shortLabel, weekdayOf } from "@/lib/day";
 import { closeSheet, showSheet } from "@/lib/overlay";
 import { saveToLibrary } from "@/lib/saveNative";
 import { captureStory } from "@/lib/storyShot";
-import { INK, notify, PAPER, POLA_PHOTO_H as PHOTO_H, TEXT_SHOT_BG, theme, WORDMARK_FONT } from "@/ui/kit";
+import { INK, notify, PAPER, paperOf, POLA_PHOTO_H as PHOTO_H, theme, WORDMARK_FONT } from "@/ui/kit";
 
 /** saved: 내려받음(앱은 사진첩에 넣음), shared: 공유 창에서 골랐음, cancel: 공유 창을 닫음, denied: 앱에서 사진 권한을 안 줌, fail: 실패 */
 export type SaveResult = "saved" | "shared" | "cancel" | "denied" | "fail";
@@ -23,7 +23,7 @@ export function tellSaved(r: SaveResult, savedMessage: string) {
 }
 
 /** text: 글만 올린 사람(12/24), 사진 칸에 손글씨로 그린다 */
-export type StoryImageEntry = { id: string; name: string; photo: string; text?: string };
+export type StoryImageEntry = { id: string; name: string; photo: string; text?: string; paper?: number };
 
 const web = Platform.OS === "web" && typeof document !== "undefined";
 const app = Platform.OS !== "web";
@@ -405,18 +405,35 @@ export async function saveStoryImage(
         const img = imgs[i];
         if (!img) {
           // 글 카드: 화면의 TextShot과 같은 종이색·크기 규칙(칸 폭 240 기준), 가운데 맞춤
-          g.fillStyle = TEXT_SHOT_BG;
+          const pp = paperOf(e.paper);
+          g.fillStyle = pp.bg;
           g.fillRect(card.pad, card.pad, side, photoH);
           const text = e.text ?? "";
           const n = Array.from(text).length;
           const size = (n <= 12 ? 40 : n <= 30 ? 32 : n <= 55 ? 27 : 23) * (side / 240);
-          g.fillStyle = INK;
           g.font = `${size}px "${HAND}"`;
           g.textAlign = "center";
           g.textBaseline = "middle";
           const lines = wrap(g, text, side - 44 * (side / 240));
           const lh = size * 1.3;
           const top = card.pad + photoH / 2 - ((lines.length - 1) * lh) / 2;
+          if (pp.rule) {
+            // 공책 줄: 화면과 같이 글 줄 칸의 아래마다 가로줄(글 첫 줄 칸 위 = top - lh/2)
+            g.save();
+            g.beginPath();
+            g.rect(card.pad, card.pad, side, photoH);
+            g.clip();
+            g.strokeStyle = pp.rule;
+            g.lineWidth = Math.max(1, k);
+            for (let ly = top - lh / 2 + lh - Math.ceil((top - lh / 2 - card.pad) / lh) * lh; ly < card.pad + photoH; ly += lh) {
+              g.beginPath();
+              g.moveTo(card.pad, ly);
+              g.lineTo(card.pad + side, ly);
+              g.stroke();
+            }
+            g.restore();
+          }
+          g.fillStyle = pp.ink;
           lines.forEach((l, j) => g.fillText(l, card.pad + side / 2, top + j * lh));
           g.textAlign = "left";
         } else {

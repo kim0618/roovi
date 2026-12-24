@@ -246,7 +246,11 @@ try {
     ok('[글] 두 룸에 글만 올리면 게시물 2개', ids.length === 2);
     const tp = await one(U, 'select message, has_photo from public.posts where id = $1', [ids[0]]);
     ok('[글] 앞뒤 공백을 지우고 사진 없음 표시', tp.message === '오늘은 사진 없이 한 줄' && tp.has_photo === false, JSON.stringify(tp));
-    ok('[글] 하루 한도에 사진과 합쳐 1개로 셈', (await one(U, 'select public.get_upload_state() as s')).s.used === usedBefore + 1);
+    ok('[글] 종이 번호 없이 부르면 크림(0)', (await one(U, 'select paper from public.posts where id = $1', [ids[0]])).paper === 0);
+    await rejects('[글] 없는 종이 번호 거부', () => as(U, 'select public.create_text_post($1, $2, $3::smallint)', [[RU], '종이', 6]), /bad_paper/);
+    const [pid] = (await rows(U, 'select public.create_text_post($1, $2, $3::smallint) as id', [[RU], '하늘 종이', 3])).map((x) => x.id);
+    ok('[글] 고른 종이 번호 저장', (await one(U, 'select paper from public.posts where id = $1', [pid])).paper === 3);
+    ok('[글] 두 룸에 올려도 하루 한도는 1개씩(글 2번 = 2)', (await one(U, 'select public.get_upload_state() as s')).s.used === usedBefore + 2);
     ok('[글] 사진 주소는 없음', (await canView(U, ids[0])) === null);
     ok('[글] 사진 게시물은 사진 있음 표시', (await one(U, 'select has_photo from public.posts where room_id = $1 and has_photo limit 1', [RU]))?.has_photo === true);
     await rejects('[글] 빈 글 거부', () => as(U, 'select public.create_text_post($1, $2)', [[RU], '   ']), /message_required/);

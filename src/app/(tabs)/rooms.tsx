@@ -132,7 +132,7 @@ function RoomCard({ r }: { r: RoomSummary }) {
   const expiring = week[0].count;
   return (
     <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={r.room.name} style={({ pressed }) => [st.card, pressed && { opacity: 0.85 }]}>
-      {coverText !== undefined ? <TextShot text={coverText} style={{ paddingTop: 64, paddingBottom: 96 }} scale={0.85} lines={2} /> : <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />}
+      {coverText !== undefined ? <TextShot text={coverText} paper={first?.paper} style={{ paddingTop: 64, paddingBottom: 96 }} scale={0.85} lines={2} /> : <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />}
       <LinearGradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)']} style={st.topShade} />
       <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.88)']} locations={[0, 0.45, 1]} style={st.bottomShade} />
 

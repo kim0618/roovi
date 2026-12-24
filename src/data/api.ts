@@ -210,7 +210,7 @@ export type RoomSummary = {
   lastPost?: { author: User; message: string; createdAt: number };
   /** 볼 수 있는 사진 최신순 (홈 목록에 가로로 보여 준다) */
   /** text: 글만 올린 것(photo는 빈 값, 12/24) */
-  recent: { id: string; photo: string; date: RecordDate; text?: string }[];
+  recent: { id: string; photo: string; date: RecordDate; text?: string; paper?: number }[];
   /** 볼 수 있는 사진 전체 수 */
   photoCount: number;
   unseen: number;
@@ -233,7 +233,7 @@ export async function getRooms(): Promise<RoomSummary[]> {
         isPersonal: room.members.length === 1,
         activity: dates.map((date) => ({ date, count: visible.filter((p) => recordDateOf(p.createdAt) === date).length })),
         lastPost: last && { author: userById(last.authorId), message: last.message, createdAt: last.createdAt },
-        recent: [...visible].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8).map((p) => ({ id: p.id, photo: p.photo, date: recordDateOf(p.createdAt), ...(p.textOnly ? { text: p.message } : {}) })),
+        recent: [...visible].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8).map((p) => ({ id: p.id, photo: p.photo, date: recordDateOf(p.createdAt), ...(p.textOnly ? { text: p.message, paper: p.paper } : {}) })),
         photoCount: visible.length,
         unseen: db.unseen ? (db.unseen[room.id] ?? 0) : db.seenRooms.includes(room.id) ? 0 : room.id === 'r4' ? 1 : room.id === 'r1' ? 2 : 0,
         members: [...room.members]
@@ -445,7 +445,7 @@ export async function getStory(roomId: string, date: RecordDate): Promise<StoryD
 }
 
 /** STORY 탭: 내 룸들의 마감된 날 STORY를 최신 날짜순으로 (사진이 있는 날만) */
-export type StoryListItem = { room: Room; date: RecordDate; expiresAt: number; picks: { user: User; photo: string; text?: string }[]; isPersonal: boolean; saved: boolean };
+export type StoryListItem = { room: Room; date: RecordDate; expiresAt: number; picks: { user: User; photo: string; text?: string; paper?: number }[]; isPersonal: boolean; saved: boolean };
 
 export async function getStories(): Promise<StoryListItem[]> {
   guardNetwork();
@@ -462,7 +462,7 @@ export async function getStories(): Promise<StoryListItem[]> {
       const picks = authors.map((uid) => {
         const choices = dayPosts.filter((p) => p.authorId === uid);
         const pick = storyPickOf(choices);
-        return { user: userById(uid), photo: pick.photo, ...(pick.textOnly ? { text: pick.message } : {}) };
+        return { user: userById(uid), photo: pick.photo, ...(pick.textOnly ? { text: pick.message, paper: pick.paper } : {}) };
       });
       out.push({ room, date, expiresAt: expiresAtOf(date), picks, isPersonal: room.members.length === 1, saved: !!db.storySaves[`${room.id}:${date}`] });
     }
@@ -538,15 +538,15 @@ export async function uploadPost(photo: string, roomIds: string[], message: stri
 }
 
 /** 글만 올리기(12/24): 사진 없이 손글씨 카드 한 장. 하루 10개 한도는 사진과 합쳐 센다 */
-export async function createTextPost(roomIds: string[], message: string) {
+export async function createTextPost(roomIds: string[], message: string, paper = 0) {
   guardNetwork();
   const m = message.trim();
   if (!m) throw new ApiError('글을 적어 주세요.');
-  if (REMOTE) return write(() => R.createTextPost(roomIds, m));
+  if (REMOTE) return write(() => R.createTextPost(roomIds, m, paper));
   if (db.scenario.uploadBlocked) throw new ApiError('지금은 사진을 올릴 수 없어요');
   if (db.scenario.dailyLimitReached || db.quota.used >= db.quota.limit) throw new ApiError('오늘은 10장을 모두 올렸어요. 새벽 4시에 다시 채워져요.');
   roomIds.forEach((roomId, i) => {
-    db.posts.push({ id: `new${Date.now()}${i}`, roomId, authorId: db.ME, photo: '', textOnly: true, message: m, createdAt: now(), reactions: [], comments: [] });
+    db.posts.push({ id: `new${Date.now()}${i}`, roomId, authorId: db.ME, photo: '', textOnly: true, paper, message: m, createdAt: now(), reactions: [], comments: [] });
   });
   db.quota.used += 1;
   changed();
@@ -757,7 +757,7 @@ export async function getMe(): Promise<User & { roomCount: number; ownedCount: n
 }
 
 /** 내 일주일: 보이는 7일(오래된 날 → 오늘) 날마다 내가 올린 사진 중 가장 최근 한 장 */
-export async function getMyWeek(): Promise<{ date: RecordDate; post?: { id: string; photo: string; text?: string }; count: number }[]> {
+export async function getMyWeek(): Promise<{ date: RecordDate; post?: { id: string; photo: string; text?: string; paper?: number }; count: number }[]> {
   await pull();
   const dates = [...visibleDates(now())].reverse();
   const mine = db.posts.filter((p) => p.authorId === db.ME && db.rooms.some((r) => r.id === p.roomId && canView(p, r))).sort((a, b) => b.createdAt - a.createdAt);
@@ -765,7 +765,7 @@ export async function getMyWeek(): Promise<{ date: RecordDate; post?: { id: stri
     dates.map((date) => {
       const day = mine.filter((p) => recordDateOf(p.createdAt) === date);
       // 여러 룸에 같이 올린 한 장은 1로 센다: 사진은 주소, 글은 글+시각으로
-      return { date, post: day[0] && { id: day[0].id, photo: day[0].photo, ...(day[0].textOnly ? { text: day[0].message } : {}) }, count: new Set(day.map((p) => (p.textOnly ? `t:${p.createdAt}:${p.message}` : p.photo))).size };
+      return { date, post: day[0] && { id: day[0].id, photo: day[0].photo, ...(day[0].textOnly ? { text: day[0].message, paper: day[0].paper } : {}) }, count: new Set(day.map((p) => (p.textOnly ? `t:${p.createdAt}:${p.message}` : p.photo))).size };
     }),
   );
 }

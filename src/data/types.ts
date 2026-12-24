@@ -44,6 +44,8 @@ export type Post = {
   storyPick?: boolean;
   /** 사진 없이 글만 올린 것(12/24). photo는 빈 값, 글은 message */
   textOnly?: boolean;
+  /** 글 카드 종이 번호(0~5, kit TEXT_PAPERS). 사진이면 없음 */
+  paper?: number;
 };
 
 export type Invite = {

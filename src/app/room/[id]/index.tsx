@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getRoom, markRoomSeen, meId, now, storyPickOf, useQuery, useUploadLock, type RoomDay, type RoomDetail } from '@/data/api';
@@ -120,7 +120,7 @@ export default function RoomScreen() {
                 <View key={seg[0].date} onLayout={(e) => seg.forEach((d) => (offsets.current[d.date] = e.nativeEvent.layout.y))}>
                   <View style={st.dayHeadWrap}>
                     <View style={st.dayHead}>
-                      <T bold style={{ fontSize: 17 }}>
+                      <T bold style={{ fontSize: 15 }}>
                         {dayTitle(seg[seg.length - 1].date, now())} ~ {dayTitle(seg[0].date, now())}
                       </T>
                     </View>
@@ -177,7 +177,6 @@ function MemberStrip({ d, roomId }: { d: RoomDetail; roomId: string }) {
 /** 7일 띠: 왼쪽이 6일 전(곧 사라짐), 오른쪽 끝이 오늘 */
 function DayStrip({ days, visibleFrom, selected, onSelect }: { days: RoomDay[]; visibleFrom: number; selected?: string; onSelect: (d: string) => void }) {
   const ordered = [...days].reverse();
-  const narrow = useWindowDimensions().width < 360;
   return (
     <View style={st.strip}>
       {ordered.map((day, i) => {
@@ -187,27 +186,20 @@ function DayStrip({ days, visibleFrom, selected, onSelect }: { days: RoomDay[]; 
         const locked = dayStartOf(day.date) + DAY <= visibleFrom; // 들어오기 전 날
         return (
           <Pressable key={day.date} disabled={locked} onPress={() => onSelect(day.date)} style={[st.cell, on && st.cellOn, locked && { opacity: 0.3 }]}>
-            <T small faint={!on} style={on ? { color: '#fff' } : undefined}>
+            <T small faint={!on} style={[{ fontSize: 10, lineHeight: 13 }, on && { color: '#fff' }]}>
               {isToday ? '오늘' : weekdayOf(day.date)}
             </T>
-            <T bold style={on ? { color: '#fff' } : undefined}>
+            <T bold style={[{ fontSize: 14, lineHeight: 17 }, on && { color: '#fff' }]}>
               {dayNumber(day.date)}
             </T>
+            {/* 점 = 그날 올린 수, 사라질 날은 점 옆에 작은 모래시계(12/24 "날짜 영역이 너무 커": 글자 한 줄을 빼서 띠를 낮춤.
+                언제 사라지는지는 아래 날짜 머리 "곧 사라져요 · 12/25 새벽 4시"에 있다) */}
             <View style={st.dots}>
               {Array.from({ length: Math.min(day.posts.length, 4) }).map((_, k) => (
                 <View key={k} style={[st.dot, on && { backgroundColor: '#fff' }]} />
               ))}
+              {last && !locked && day.posts.length > 0 && <Ionicons name="hourglass-outline" size={9} color={on ? '#fff' : theme.primaryText} accessibilityLabel="곧 사라짐" />}
             </View>
-            {/* 사라질 사진이 있는 날만 "곧 사라짐"(빈 날에 경고가 붙어 어색했음, 12/23) */}
-            {last && !locked && day.posts.length > 0 &&
-              (narrow ? (
-                // 아주 좁은 화면(360 미만)은 글자가 두 줄로 꺾여 위에 붙는 띠가 두꺼워지므로 모래시계 표시만(12/22)
-                <Ionicons name="hourglass-outline" size={11} color={on ? '#fff' : theme.primaryText} accessibilityLabel="곧 사라짐" />
-              ) : (
-                <T small center style={{ fontSize: 10, lineHeight: 12, color: on ? '#fff' : theme.primaryText }}>
-                  곧 사라짐
-                </T>
-              ))}
           </Pressable>
         );
       })}
@@ -232,7 +224,7 @@ function DayHead({ day }: { day: RoomDay }) {
   const lastDay = isLastDay(day.date, now()) && day.posts.length > 0;
   return (
     <View style={st.dayHead}>
-      <T bold style={{ fontSize: 17 }}>
+      <T bold style={{ fontSize: 15 }}>
         {dayTitle(day.date, now())}
       </T>
       {lastDay && (
@@ -306,13 +298,13 @@ const st = StyleSheet.create({
   inviteBubble: { width: 44, height: 44, marginTop: 4, borderRadius: 22, borderWidth: 1.5, borderStyle: 'dashed', borderColor: theme.line, alignItems: 'center', justifyContent: 'center' },
   header: { height: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
   members: { gap: 6, paddingTop: 4, paddingBottom: 10 },
-  strip: { flexDirection: 'row', gap: 4, paddingHorizontal: 12, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line },
-  cell: { flex: 1, alignItems: 'center', paddingVertical: 6, borderRadius: 10, gap: 1, minHeight: 66 },
+  strip: { flexDirection: 'row', gap: 4, paddingHorizontal: 12, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line },
+  cell: { flex: 1, alignItems: 'center', paddingVertical: 4, borderRadius: 8, gap: 0 },
   cellOn: { backgroundColor: theme.primary },
-  dots: { flexDirection: 'row', gap: 2, height: 6, alignItems: 'center' },
+  dots: { flexDirection: 'row', gap: 2, height: 9, alignItems: 'center' },
   dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: theme.sub },
   stripWrap: { backgroundColor: theme.bg, zIndex: 2 },
-  dayHeadWrap: { paddingTop: 14, paddingBottom: 8 },
+  dayHeadWrap: { paddingTop: 10, paddingBottom: 6 },
   dayHead: { paddingHorizontal: 16, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
   emptyToday: { flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: 16, marginTop: 12, marginBottom: 4, alignSelf: 'flex-start' },
   emptyPola: { width: 64, padding: 5, paddingBottom: 14, borderRadius: 3, borderWidth: 1.5, borderColor: theme.line, borderStyle: 'dashed', transform: [{ rotate: '-3deg' }] },

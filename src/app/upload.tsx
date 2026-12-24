@@ -9,7 +9,7 @@ import { Dimensions, Platform, Pressable, StyleSheet, Text, TextInput, View } fr
 import { createTextPost, getMyRooms, getUploadState, uploadPost, useQuery } from '@/data/api';
 import type { Room } from '@/data/types';
 import { openUploadSheet, pickedPhoto } from '@/lib/startUpload';
-import { Btn, ErrorBox, goBack, INK, Loading, Notice, notify, Polaroid, Screen, T, TEXT_SHOT_BG, TextShotInput, theme } from '@/ui/kit';
+import { Btn, ErrorBox, goBack, INK, Loading, Notice, notify, Polaroid, Screen, T, DEFAULT_PAPER, PaperPicker, paperOf, TextShotInput, theme } from '@/ui/kit';
 
 const HAND = 'NanumPenScript';
 const MAX = 80;
@@ -38,6 +38,7 @@ export default function Upload() {
   const [touched, setPicked] = useState<string[] | undefined>(room ? [room] : undefined);
   const picked = touched ?? (rooms.data?.length === 1 ? [rooms.data[0].id] : []);
   const [message, setMessage] = useState('');
+  const [paper, setPaper] = useState(DEFAULT_PAPER);
   const [msgH, setMsgH] = useState(HAND_LINE);
   const line = message.length > 40 ? 26 : HAND_LINE;
   const [busy, setBusy] = useState(false);
@@ -69,7 +70,7 @@ export default function Upload() {
           onPress={async () => {
             setBusy(true);
             try {
-              if (textMode) await createTextPost(picked, message.trim());
+              if (textMode) await createTextPost(picked, message.trim(), paper);
               else await uploadPost(photo!, picked, message.trim());
               // 룸 하나에 올렸으면 그 룸으로 가서 올라간 걸 바로 보여 준다(룸 안에서 올렸으면 그대로 돌아감)
               if (!room && picked.length === 1) router.replace(`/room/${picked[0]}`);
@@ -92,9 +93,9 @@ export default function Upload() {
           lift="high"
           pad={12}
           style={st.paper}
-          photoBg={TEXT_SHOT_BG}
+          photoBg={paperOf(paper).bg}
           photo={
-            <TextShotInput value={message} onChange={setMessage} label="글 쓰기" placeholder="여기에 적어 주세요" max={MAX} />
+            <TextShotInput value={message} onChange={setMessage} label="글 쓰기" placeholder="여기에 적어 주세요" max={MAX} paper={paper} />
           }
           caption={
             <View style={st.textFoot}>
@@ -107,6 +108,7 @@ export default function Upload() {
           }
         />
       )}
+      {textMode && <PaperPicker value={paper} onChange={setPaper} />}
 
       {/* 폴라로이드: 사진 + 아래 흰 칸에 손글씨 한 줄 */}
       {!textMode && photo && (

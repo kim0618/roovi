@@ -75,7 +75,7 @@ export default function Story() {
               // 글만 올린 사람 장: 검은 바탕 가운데 글 카드(사진 장과 같은 크기 느낌으로 4:5)
               <View style={st.center}>
                 <View style={{ width: Math.min(size.w * 0.82, (size.h - 260) * 0.8), aspectRatio: 0.8, borderRadius: 4, overflow: 'hidden' }}>
-                  <TextShot text={member.pick.message} />
+                  <TextShot text={member.pick.message} paper={member.pick.paper} />
                 </View>
               </View>
             ) : member ? (
@@ -89,7 +89,7 @@ export default function Story() {
                 // 모음 장은 위 머리줄(약 80)과 아래 설명·버튼(약 130) 사이에 들어가게: 저장 이미지의 룸 이름·roovi가 가리지 않도록
                 <View style={[st.center, { paddingTop: 80, paddingBottom: 130 }]}>
                   <View style={{ width: Math.min(size.w - 24, (size.h - 80 - 130) * (9 / 16)) }}>
-                    <StoryCanvas entries={s.entries.map((e) => ({ id: e.user.id, name: nameOf(e.user.id, e.user.name), photo: e.pick.photo, ...(e.pick.textOnly ? { text: e.pick.message } : {}) }))} roomName={s.room.name} date={date} preview />
+                    <StoryCanvas entries={s.entries.map((e) => ({ id: e.user.id, name: nameOf(e.user.id, e.user.name), photo: e.pick.photo, ...(e.pick.textOnly ? { text: e.pick.message, paper: e.pick.paper } : {}) }))} roomName={s.room.name} date={date} preview />
                   </View>
                 </View>
               )
@@ -163,7 +163,7 @@ export default function Story() {
                 ? await savePhoto(member.pick.photo, fileName('roovi', s.room.name, date, member.user.name))
                 : await saveStoryImage(
                     // 12/22 밖으로 나가는 이미지·파일 이름에는 "나" 대신 실제 이름(친구에게 보내도 누군지 알게). 앱 화면은 "나" 그대로
-                    s.entries.map((e) => ({ id: e.user.id, name: e.user.name, photo: e.pick.photo, ...(e.pick.textOnly ? { text: e.pick.message } : {}) })),
+                    s.entries.map((e) => ({ id: e.user.id, name: e.user.name, photo: e.pick.photo, ...(e.pick.textOnly ? { text: e.pick.message, paper: e.pick.paper } : {}) })),
                     s.room.name,
                     date,
                     fileName('roovi', s.room.name, date, 'STORY'),

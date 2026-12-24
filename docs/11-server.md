@@ -456,6 +456,12 @@ DB 설계와 보안 시험은 [09-db.md](09-db.md), 원칙은 [04-security.md](0
 - 시험 중 고친 것: 알림 목록·빈 룸 카드에서 빈 문자열이 `&&`로 글자 노드가 되어 오류 창(`Unexpected text node`) → `!!`로. 사진 상세에서 글 카드를 감싼 칸에 높이가 없어 글이 위로 붙어 잘림 → 칸 채움. 글 수정이 아래 한 줄 칸이라 잘려 보임 → 카드 안에서 바로 고침. STORY 장·STORY 탭 한 장 카드 글씨가 작음 → 키움.
 - 다시 확인(12/24 "제대로 되는 거야?"): 80자 꽉 찬 글로 올리기·룸 카드·ROOMS 표지·ME·수정·STORY 탭(하루 당김)·서준 신고 화면. 고친 것: 올리기·수정 칸이 늘어나지 않아 긴 글의 마지막 두 줄만 보임 → 같은 글씨의 보이지 않는 글로 높이를 재는 `TextShotInput`(kit)을 올리기·수정이 같이 씀. ROOMS 표지 긴 글이 "곧 사라짐"과 겹침 → 표지는 두 줄·0.85배. 시험 글은 지움.
 
+### 글 카드 종이 (12/24)
+- `posts.paper smallint not null default 0 check 0~5`, authenticated에 칸 단위 select 허용.
+- `create_text_post(p_rooms, p_message, p_paper smallint default 0)`: 옛 두 인자 함수를 지우고 다시 만듦. 번호 없이 부르는 옛 앱은 크림(0). 0~5 밖이면 `bad_paper`.
+- 앱: 원격 posts select에 paper, `createTextPost(roomIds, message, paper)`.
+- 시험: 번호 없이 0, 6 거부, 3 저장(scripts/db/test.mjs [글]).
+
 ### 글만 올리기 운영 배포·에뮬레이터 심층 시험 (12/24)
 - 운영 배포: 앱 웹(4번, 아래 고침 포함)·Worker(`7616f2c0`). DB는 앞서 적용. 관리자 웹은 이 PC `dist-admin` 다시 만듦.
 - 방법: 에뮬레이터(DueGuard_Test) 크롬에 서준, PC 크롬에 민지로 운영 주소. 에뮬레이터는 홈 화면 추가 → 앱 창에서 알림 켜기(구독 저장 확인). 화면 누르기는 uiautomator 글자로 찾아 누르고, 화면 읽기 목록에 안 잡히는 웹 요소는 CDP로 위치만 재서 adb 실제 터치(세션 작업 폴더 `ua.py`·`cdp.py`, WebView 위치를 uiautomator로 읽어 자판이 떠도 맞게).

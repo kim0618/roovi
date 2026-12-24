@@ -75,7 +75,7 @@ export default function Me() {
                 accessibilityLabel={addToday ? '오늘 사진 올리기' : `${day}일 ${d.count ? `${d.count}장` : '사진 없음'}`}
                 style={{ flex: 1, gap: 5, alignItems: 'center' }}>
                 <View style={[st.cell, today && { borderColor: theme.primaryText, borderWidth: 1.5 }, addToday && { alignItems: 'center', justifyContent: 'center' }]}>
-                  {d.post && (d.post.text !== undefined ? <TextShot text={d.post.text} scale={0.22} lines={3} style={{ padding: 3 }} /> : <Image source={{ uri: d.post.photo }} style={StyleSheet.absoluteFill} contentFit="cover" />)}
+                  {d.post && (d.post.text !== undefined ? <TextShot text={d.post.text} paper={d.post.paper} scale={0.22} lines={3} style={{ padding: 3 }} /> : <Image source={{ uri: d.post.photo }} style={StyleSheet.absoluteFill} contentFit="cover" />)}
                   {addToday && <Ionicons name="add" size={16} color={theme.primaryText} />}
                   {d.count > 1 && (
                     <View style={st.more}>

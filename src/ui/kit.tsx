@@ -137,11 +137,61 @@ export function PillBtn({ icon, label, a11y, onPress }: { icon: ComponentProps<t
 }
 
 /** 사진 칸에 들어가는 것: 사진 주소, 또는 글만 올린 것의 글(12/24) */
-export type Shot = string | { text: string };
-export const shotOf = (p: { photo: string; message: string; textOnly?: boolean }): Shot => (p.textOnly ? { text: p.message } : p.photo);
+export type Shot = string | { text: string; paper?: number };
+export const shotOf = (p: { photo: string; message: string; textOnly?: boolean; paper?: number }): Shot => (p.textOnly ? { text: p.message, paper: p.paper } : p.photo);
 
-/** 글 카드 종이 색: 폴라로이드 종이(PAPER)보다 조금 진해 사진 칸 자리가 보인다 */
-export const TEXT_SHOT_BG = '#F1EADF';
+/**
+ * 글 카드 종이(12/24 사용자 "지금 타입 다 가능하게 고르게"). 번호는 DB posts.paper와 같다(0~5, 순서를 바꾸지 말 것).
+ * 0 크림은 고르기 전에 올린 글. rule: 공책 줄 색(글 줄에 맞춰 그음)
+ */
+export const TEXT_PAPERS: { name: string; bg: string; ink: string; rule?: string }[] = [
+  { name: '크림', bg: '#F1EADF', ink: INK },
+  { name: '공책', bg: '#FFFDF8', ink: INK, rule: 'rgba(120,150,190,0.3)' },
+  { name: '연분홍', bg: '#F6DCD6', ink: INK },
+  { name: '하늘', bg: '#D9E6EF', ink: INK },
+  { name: '연두', bg: '#DFEAD3', ink: INK },
+  { name: '먹색', bg: '#2B2A2F', ink: '#F3EDE2' },
+];
+/** 글 쓸 때 처음 골라져 있는 종이: 하늘 */
+export const DEFAULT_PAPER = 3;
+/** 종이 고르는 줄 순서(처음 골라진 하늘부터) */
+export const PAPER_ORDER = [3, 2, 4, 0, 1, 5];
+export const paperOf = (n?: number) => TEXT_PAPERS[n ?? 0] ?? TEXT_PAPERS[0];
+
+/** 공책 줄: 글 첫 줄 위치(y)와 줄 높이(lh)에 맞춰 칸 전체에 가로줄. 각 줄 칸의 아래에 긋는다 */
+function Rules({ y, lh, color }: { y: number; lh: number; color: string }) {
+  const start = (y % lh) - lh;
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}>
+      <View style={{ position: 'absolute', left: 0, right: 0, top: start }}>
+        {Array.from({ length: 40 }, (_, i) => (
+          <View key={i} style={{ height: lh, borderBottomWidth: 1, borderBottomColor: color }} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** 종이 고르기 줄(올리기 화면): 동그라미 6개 */
+export function PaperPicker({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 12 }}>
+      {PAPER_ORDER.map((n) => {
+        const p = TEXT_PAPERS[n];
+        const on = n === value;
+        return (
+          <Pressable key={n} onPress={() => onChange(n)} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`${p.name} 종이`} hitSlop={6}>
+            <View style={{ width: 30, height: 30, borderRadius: 15, padding: 2, borderWidth: 2, borderColor: on ? theme.text : 'transparent' }}>
+              <View style={{ flex: 1, borderRadius: 13, backgroundColor: p.bg, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.25)' }}>
+                {p.rule && <View style={{ position: 'absolute', left: 0, right: 0, top: 9, height: 7, borderTopWidth: 1, borderBottomWidth: 1, borderColor: p.rule }} />}
+              </View>
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 /**
  * 글만 올린 것의 사진 칸(12/24): 종이 위 손글씨를 칸 가운데에 크게. 짧을수록 크게 쓴다.
@@ -154,8 +204,10 @@ export const textShotSize = (text: string) => {
 };
 
 /** 글 카드 안에서 바로 쓰는 칸(올리기·수정). 같은 글씨의 보이지 않는 글로 높이를 재서 줄이 늘면 칸도 늘어난다 */
-export function TextShotInput({ value, onChange, label, placeholder, max = 80 }: { value: string; onChange: (t: string) => void; label: string; placeholder: string; max?: number }) {
+export function TextShotInput({ value, onChange, label, placeholder, max = 80, paper }: { value: string; onChange: (t: string) => void; label: string; placeholder: string; max?: number; paper?: number }) {
   const [h, setH] = useState(0);
+  const [y, setY] = useState<number>();
+  const pp = paperOf(paper);
   const ref = useRef<ComponentRef<typeof TextInput>>(null);
   // 고칠 때 커서를 글 끝에: 웹은 처음 잡힐 때 맨 앞이라 이어 쓰면 글 앞에 붙었다(12/24 에뮬레이터)
   useEffect(() => {
@@ -173,6 +225,7 @@ export function TextShotInput({ value, onChange, label, placeholder, max = 80 }:
   const font = { fontFamily: HAND_FONT, fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: 'center' as const };
   return (
     <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 22 }]}>
+      {pp.rule && y !== undefined && <Rules y={y} lh={font.lineHeight} color={pp.rule} />}
       <Text style={[font, { position: 'absolute', left: 22, right: 22, opacity: 0 }]} onLayout={(e) => setH(e.nativeEvent.layout.height)} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
         {(value || placeholder) + '\u200b'}
       </Text>
@@ -183,24 +236,29 @@ export function TextShotInput({ value, onChange, label, placeholder, max = 80 }:
         autoFocus
         submitBehavior="blurAndSubmit"
         placeholder={placeholder}
-        placeholderTextColor="rgba(59,47,39,0.45)"
+        placeholderTextColor={pp.ink === INK ? 'rgba(59,47,39,0.45)' : 'rgba(243,237,226,0.45)'}
         maxLength={max}
         accessibilityLabel={label}
         spellCheck={false}
         autoCorrect={false}
         scrollEnabled={false}
         ref={ref}
-        style={[font, { color: INK, paddingVertical: 0, height: h || undefined, maxHeight: '100%' }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none', overflow: 'hidden' } as object)]}
+        onLayout={(e) => setY(e.nativeEvent.layout.y)}
+        style={[font, { color: pp.ink, paddingVertical: 0, height: h || undefined, maxHeight: '100%' }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none', overflow: 'hidden' } as object)]}
       />
     </View>
   );
 }
 
-export function TextShot({ text, scale = 1, lines, style }: { text: string; scale?: number; lines?: number; style?: object }) {
+export function TextShot({ text, paper, scale = 1, lines, style }: { text: string; paper?: number; scale?: number; lines?: number; style?: object }) {
   const size = Math.round(textShotSize(text) * scale);
+  const lh = Math.round(size * 1.3);
+  const pp = paperOf(paper);
+  const [y, setY] = useState<number>();
   return (
-    <View style={[StyleSheet.absoluteFill, { backgroundColor: TEXT_SHOT_BG, alignItems: 'center', justifyContent: 'center', padding: Math.round(22 * scale) }, style]}>
-      <Text style={{ fontFamily: HAND_FONT, color: INK, fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: 'center' }} numberOfLines={lines}>
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: pp.bg, alignItems: 'center', justifyContent: 'center', padding: Math.round(22 * scale) }, style]}>
+      {pp.rule && y !== undefined && <Rules y={y} lh={lh} color={pp.rule} />}
+      <Text style={{ fontFamily: HAND_FONT, color: pp.ink, fontSize: size, lineHeight: lh, textAlign: 'center' }} numberOfLines={lines} onLayout={pp.rule ? (e) => setY(e.nativeEvent.layout.y) : undefined}>
         {text}
       </Text>
     </View>
@@ -220,7 +278,7 @@ export function Collage({ photos, radius = 12, style }: { photos: Shot[]; radius
               <Image key={i} source={{ uri: shot }} style={{ flex: 1 }} contentFit="cover" transition={150} />
             ) : (
               <View key={i} style={{ flex: 1 }}>
-                <TextShot text={shot.text} scale={p.length === 1 ? 0.85 : p.length === 2 ? 0.55 : 0.45} lines={3} />
+                <TextShot text={shot.text} paper={shot.paper} scale={p.length === 1 ? 0.85 : p.length === 2 ? 0.55 : 0.45} lines={3} />
               </View>
             ),
           )}

@@ -99,6 +99,7 @@ export default function RoomSettings() {
             onChangeText={(t) => setName(t.replace(/\n/g, ''))}
             maxLength={20}
             multiline
+            rows={1}
             scrollEnabled={false}
             submitBehavior="blurAndSubmit"
             onContentSizeChange={(e) => setNameH(Math.ceil(e.nativeEvent.contentSize.height))}
@@ -193,16 +194,16 @@ export default function RoomSettings() {
 
 const st = StyleSheet.create({
   coverWrap: { alignItems: 'center', paddingTop: 12 },
-  cover: { width: 96, height: 96, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  coverInitial: { color: '#3B2F27', fontSize: 38, fontWeight: '800' },
+  cover: { width: 76, height: 76, borderRadius: 20, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  coverInitial: { color: '#3B2F27', fontSize: 30, fontWeight: '800' },
   coverBusy: { backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
   badge: {
     position: 'absolute',
     right: -6,
     bottom: -6,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: theme.dark ? '#2c2b31' : theme.fill,
@@ -210,7 +211,7 @@ const st = StyleSheet.create({
     borderColor: theme.bg,
   },
   nameBox: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line },
-  name: { flex: 1, minWidth: 0, color: theme.text, fontSize: 24, lineHeight: 32, fontWeight: '800', letterSpacing: -0.5, paddingVertical: 6 },
+  name: { flex: 1, minWidth: 0, color: theme.text, fontSize: 20, lineHeight: 26, fontWeight: '800', letterSpacing: -0.4, paddingVertical: 4 },
   save: { height: 32, paddingHorizontal: 14, borderRadius: 16, backgroundColor: theme.primary, justifyContent: 'center' },
   saveText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   section: { gap: 2 },

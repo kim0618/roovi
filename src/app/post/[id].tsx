@@ -5,7 +5,7 @@ import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } 
 
 import { addComment, blockUser, deleteComment, deletePost, editPost, getPost, meId, now, setStoryPost, toggleReaction, useQuery, userById } from '@/data/api';
 import { formatAgo, formatTime, recordDateOf, shortLabel, weekdayOf } from '@/lib/day';
-import { Avatar, confirmAsk, ErrorBox, goBack, notify, Photo, Polaroid, PolaroidLine, Screen, Skeleton, TEXT_SHOT_BG, TextShot, TextShotInput, theme } from '@/ui/kit';
+import { Avatar, confirmAsk, ErrorBox, goBack, notify, Photo, Polaroid, PolaroidLine, Screen, Skeleton, paperOf, TextShot, TextShotInput, theme } from '@/ui/kit';
 import { Burst, DoubleTap, StretchDots } from '@/ui/motion';
 import { PhotoViewer } from '@/ui/PhotoViewer';
 import { useBackToClose } from '@/lib/backClose';
@@ -223,10 +223,10 @@ export default function PostDetail() {
           <View {...swipe.panHandlers} style={post.textOnly ? StyleSheet.absoluteFill : undefined}>
             {/* 글 카드 수정은 카드 안에서 바로(올리기 화면과 같은 칸) */}
             {post.textOnly && editing !== undefined ? (
-              <TextShotInput value={editing} onChange={setEditing} label="글 수정" placeholder="글을 적어 주세요" />
+              <TextShotInput value={editing} onChange={setEditing} label="글 수정" placeholder="글을 적어 주세요" paper={post.paper} />
             ) : (
             <DoubleTap style={post.textOnly ? StyleSheet.absoluteFill : undefined} onDouble={() => !post.reactions.find((r) => r.emoji === '❤️')?.userIds.includes(meId()) && toggleReaction(post.id, '❤️')} onSingle={() => !post.textOnly && setZoom(true)} accessibilityLabel={post.textOnly ? '글 (두 번 누르면 좋아요)' : '사진 (한 번 누르면 크게 보기, 두 번 누르면 좋아요)'}>
-              {post.textOnly ? <TextShot text={post.message} /> : <Photo uri={post.photo} radius={0} />}
+              {post.textOnly ? <TextShot text={post.message} paper={post.paper} /> : <Photo uri={post.photo} radius={0} />}
             </DoubleTap>
             )}
             {dayPostIds.length > 1 && (
@@ -250,7 +250,7 @@ export default function PostDetail() {
             )}
           </View>
         }
-        photoBg={post.textOnly ? TEXT_SHOT_BG : undefined}
+        photoBg={post.textOnly ? paperOf(post.paper).bg : undefined}
         caption={editing === undefined ? <PolaroidLine lines={3}>{post.textOnly ? ' ' : post.message}</PolaroidLine> : null}
       />
 

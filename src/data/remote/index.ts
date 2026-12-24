@@ -374,7 +374,7 @@ async function load() {
     allRows((from, to) =>
       supabase
         .from('posts')
-        .select('id,room_id,author_id,message,created_at,record_date,expires_at,story_pick,has_photo,reactions(user_id,emoji,created_at),comments(id,author_id,body,created_at)')
+        .select('id,room_id,author_id,message,created_at,record_date,expires_at,story_pick,has_photo,paper,reactions(user_id,emoji,created_at),comments(id,author_id,body,created_at)')
         .order('created_at', { ascending: false })
         .order('id')
         .range(from, to),
@@ -426,7 +426,7 @@ async function load() {
       message: String(p.message ?? ''),
       createdAt: ms(p.created_at as string),
       storyPick: !!p.story_pick,
-      ...(p.has_photo === false ? { textOnly: true } : {}),
+      ...(p.has_photo === false ? { textOnly: true, paper: Number(p.paper ?? 0) } : {}),
       reactions: [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds })),
       comments: ((p.comments as Row[]) ?? [])
         .map((c) => ({ id: String(c.id), authorId: String(c.author_id), text: String(c.body), createdAt: ms(c.created_at as string) }))
@@ -690,8 +690,8 @@ export async function uploadPost(photo: string, roomIds: string[], message: stri
 }
 
 /** 글만 올리기(12/24): 사진 예약·Worker 없이 DB 함수 하나로 바로 게시. 만든 행을 받아 바로 보여 준다(uploadPost와 같은 이유) */
-export async function createTextPost(roomIds: string[], message: string) {
-  const ids = (await rpc<string[] | { create_text_post: string }[]>('create_text_post', { p_rooms: roomIds, p_message: message })) ?? [];
+export async function createTextPost(roomIds: string[], message: string, paper: number) {
+  const ids = (await rpc<string[] | { create_text_post: string }[]>('create_text_post', { p_rooms: roomIds, p_message: message, p_paper: paper })) ?? [];
   const postIds = ids.map((x) => (typeof x === 'string' ? x : x.create_text_post));
   const made = postIds.length ? await supabase.from('posts').select('id,room_id,author_id,message,created_at').in('id', postIds) : null;
   if (!made || made.error || !made.data?.length) {
@@ -704,6 +704,7 @@ export async function createTextPost(roomIds: string[], message: string) {
     authorId: String(p.author_id),
     photo: '',
     textOnly: true,
+    paper,
     message: String(p.message ?? ''),
     createdAt: ms(p.created_at as string),
     reactions: [],
