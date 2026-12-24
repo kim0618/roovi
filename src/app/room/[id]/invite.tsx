@@ -29,7 +29,10 @@ async function sendKakao(inv: Invite, roomName: string, myName: string) {
     title: myName ? `${myName}님이 '${roomName}' 룸에 초대했어요` : `'${roomName}' 룸에 초대받았어요`,
     description: 'roovi · 우리들의 일주일',
     url: linkOf(inv),
-    imageUrl: `${siteUrl()}/kakao-invite.png`,
+    // 12/23 카톡이 2:1 그림을 가운데만 정사각형 가깝게 잘라 roovi 글씨가 "ovi"로 잘림 → 정사각형 그림 + 크기 알림(옛 kakao-invite.png는 이미 보낸 카드용으로 남김)
+    imageUrl: `${siteUrl()}/kakao-invite-sq.png`,
+    imageWidth: 800,
+    imageHeight: 800,
     button: '들어가기',
   });
 }

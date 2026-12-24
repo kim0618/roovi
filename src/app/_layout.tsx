@@ -23,7 +23,8 @@ if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getEle
   tag.id = 'ko-wrap';
   tag.textContent =
     // 마지막: 브라우저 자체의 "당겨서 새로 고침"(페이지 전체 다시 불러오기)과 튕김을 막는다. 앱 안 당겨서 새로 고침은 src/ui/pull.tsx
-    '*{word-break:keep-all;overflow-wrap:anywhere;scrollbar-width:none}*::-webkit-scrollbar{display:none}html,body,*{overscroll-behavior-y:none}';
+    // html·body에만 건다(12/23 갤럭시): 모든 요소(*)에 걸면 둥근 모서리용 overflow:hidden 카드가 스와이프를 붙잡아 사진 위에서 시작한 스크롤이 안 됐다
+    '*{word-break:keep-all;overflow-wrap:anywhere;scrollbar-width:none}*::-webkit-scrollbar{display:none}html,body{overscroll-behavior-y:none}';
   document.head.appendChild(tag);
 }
 
@@ -45,6 +46,33 @@ if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getEle
   const root = document.documentElement;
   window.addEventListener('pointerdown', () => root.removeAttribute('data-kb'), true);
   window.addEventListener('keydown', (e) => { if (/^(Tab|Arrow)/.test(e.key)) root.setAttribute('data-kb', ''); }, true);
+}
+
+// 12/23 갤럭시: 탭이 열리던 순간 네트워크가 잠깐 끊겨 글꼴(아이콘·roovi 글씨) 받기가 실패하면 브라우저는 다시 받지 않아
+// 새로 고침 전까지 아이콘이 네모(☒)로 남았다. 실패한 글꼴이 있으면 @font-face 규칙을 새로 끼워 다시 받게 한다
+if (Platform.OS === 'web' && typeof document !== 'undefined' && document.fonts) {
+  const retryFonts = () => {
+    if (![...document.fonts].some((f) => f.status === 'error')) return false;
+    const sheet = (document.getElementById('expo-generated-fonts') as HTMLStyleElement | null)?.sheet;
+    if (!sheet) return false;
+    for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
+      const r = sheet.cssRules[i];
+      if (!(r instanceof CSSFontFaceRule)) continue;
+      const text = r.cssText;
+      sheet.deleteRule(i);
+      sheet.insertRule(text, i);
+      void document.fonts.load(`16px "${r.style.getPropertyValue('font-family').replace(/["']/g, '')}"`).catch(() => {});
+    }
+    return true;
+  };
+  let tries = 0;
+  const timer = setInterval(() => {
+    tries += 1;
+    retryFonts();
+    if (tries >= 20) clearInterval(timer);
+  }, 3000);
+  window.addEventListener('online', retryFonts);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && retryFonts());
 }
 
 // 버튼이 부른 쓰기가 실패했는데 그 자리에서 안 잡은 경우(방장 넘기기·내보내기·차단 해제·반응 등) 조용히 묻히지 않게 안내로 띄운다(12/22 전체 시험)

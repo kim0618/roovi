@@ -4,7 +4,7 @@ import { useFonts } from 'expo-font';
 import { Image } from 'expo-image';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState, type ComponentRef } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Dimensions, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { getMyRooms, getUploadState, uploadPost, useQuery } from '@/data/api';
 import type { Room } from '@/data/types';
@@ -40,6 +40,12 @@ export default function Upload() {
   const [msgH, setMsgH] = useState(HAND_LINE);
   const line = message.length > 40 ? 26 : HAND_LINE;
   const [busy, setBusy] = useState(false);
+  // 12/23 갤럭시(360×620 브라우저): 폴라로이드가 화면을 거의 다 채워 보낼 룸이 버튼 밑으로 밀려 잘렸다.
+  // 제목·버튼·보낼 룸 한 줄이 같이 보이게 화면 높이에 맞춰 폭을 정한다. 처음 높이로 고정(자판이 뜰 때 사진이 줄어들지 않게)
+  const [paperW] = useState(() => {
+    const { width, height } = Dimensions.get('window');
+    return Math.max(200, Math.min(340, width * 0.86, (height - 345) / 1.25));
+  });
 
   const toggle = (id: string) => setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
 
@@ -78,7 +84,7 @@ export default function Upload() {
       {!s.blocked && left <= 0 && <Notice tone="warn">오늘 10장을 다 올렸어요</Notice>}
 
       {/* 폴라로이드: 사진 + 아래 흰 칸에 손글씨 한 줄 */}
-      <View style={st.polaroid}>
+      <View style={[st.polaroid, { width: paperW }]}>
         <View style={st.shot}>
           <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
           <Pressable
@@ -115,7 +121,7 @@ export default function Upload() {
       </View>
 
       {/* 보낼 룸: 공유창처럼 룸 커버 동그라미 */}
-      <View style={{ gap: 12 }}>
+      <View style={{ gap: 10 }}>
         <T bold>보낼 룸</T>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 14 }}>
           {rooms.data?.map((r) => (
@@ -129,14 +135,14 @@ export default function Upload() {
 
 function RoomPick({ room, on, onPress }: { room: Room; on: boolean; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={room.name} style={{ width: 64, alignItems: 'center', gap: 6 }}>
+    <Pressable onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={room.name} style={{ width: 56, alignItems: 'center', gap: 4 }}>
       <View style={[st.ring, on && { borderColor: theme.primaryText }]}>
         <View style={[st.cover, { backgroundColor: room.cover ? theme.fill : room.coverColor }]}>
           {room.cover ? <Image source={{ uri: room.cover }} style={StyleSheet.absoluteFill} contentFit="cover" /> : <Text style={st.initial}>{room.name.slice(0, 1)}</Text>}
         </View>
         {on && (
           <View style={st.check}>
-            <Ionicons name="checkmark" size={13} color="#fff" />
+            <Ionicons name="checkmark" size={11} color="#fff" />
           </View>
         )}
       </View>
@@ -150,8 +156,6 @@ function RoomPick({ room, on, onPress }: { room: Room; on: boolean; onPress: () 
 const st = StyleSheet.create({
   polaroid: {
     alignSelf: 'center',
-    width: '86%',
-    maxWidth: 340,
     marginTop: 8,
     padding: 12,
     paddingBottom: 0,
@@ -170,9 +174,9 @@ const st = StyleSheet.create({
   caption: { minHeight: 52, paddingVertical: 10, marginTop: 6, marginBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(59,47,39,0.16)' },
   hand: { flex: 1, color: INK, fontSize: 24, lineHeight: HAND_LINE, paddingVertical: 0, textAlign: 'right' },
   count: { color: 'rgba(59,47,39,0.45)', fontSize: 11 },
-  ring: { width: 62, height: 62, borderRadius: 31, borderWidth: 2, borderColor: 'transparent', padding: 3 },
-  cover: { flex: 1, borderRadius: 26, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  initial: { color: '#3B2F27', fontSize: 20, fontWeight: '700' },
-  check: { position: 'absolute', right: -2, bottom: -2, width: 22, height: 22, borderRadius: 11, backgroundColor: theme.primary, borderWidth: 2, borderColor: theme.bg, alignItems: 'center', justifyContent: 'center' },
-  roomName: { color: theme.sub, fontSize: 12, maxWidth: 64 },
+  ring: { width: 50, height: 50, borderRadius: 25, borderWidth: 2, borderColor: 'transparent', padding: 2 },
+  cover: { flex: 1, borderRadius: 22, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  initial: { color: '#3B2F27', fontSize: 17, fontWeight: '700' },
+  check: { position: 'absolute', right: -3, bottom: -3, width: 18, height: 18, borderRadius: 9, backgroundColor: theme.primary, borderWidth: 2, borderColor: theme.bg, alignItems: 'center', justifyContent: 'center' },
+  roomName: { color: theme.sub, fontSize: 12, maxWidth: 56 },
 });

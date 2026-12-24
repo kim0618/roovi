@@ -372,7 +372,11 @@ export async function saveStoryImage(
     const card = fit(Math.max(0, w));
     const nameSize = Math.max(15 * k, Math.min(26 * k, card.w * 0.15));
     let y = area.y + (area.h - totalH(card)) / 2;
+    // 겹쳐 쌓을 땐 윗줄이 위에 온다(화면 StoryCanvas의 zIndex와 같게). 차례대로 그리면 아랫줄이 윗줄 이름 칸을 덮었다(12/23 갤럭시 저장본)
+    const draws: (() => void)[][] = [];
     for (let r = 0; r < rows; r++) {
+      const rowDraws: (() => void)[] = [];
+      draws.push(rowDraws);
       const row = entries.slice(r * cols, r * cols + cols);
       const rowW = row.length * card.w + gapX * (row.length - 1);
       let x =
@@ -381,8 +385,11 @@ export async function saveStoryImage(
         (stack ? (r % 2 ? 1 : -1) * card.w * 0.06 : 0);
       row.forEach((e, c) => {
         const i = r * cols + c;
+        const cx = x + card.w / 2;
+        const cy = y + card.h / 2;
+        rowDraws.push(() => {
         g.save();
-        g.translate(x + card.w / 2, y + card.h / 2);
+        g.translate(cx, cy);
         g.rotate((TILT[i % TILT.length] * Math.PI) / 180);
         g.translate(-card.w / 2, -card.h / 2);
         g.shadowColor = "rgba(0,0,0,0.5)";
@@ -414,10 +421,12 @@ export async function saveStoryImage(
           card.pad + side + card.bottom / 2,
         );
         g.restore();
+        });
         x += card.w + gapX;
       });
       y += card.h + (stack ? -card.h * OVER : gapY);
     }
+    for (const rowDraws of [...draws].reverse()) rowDraws.forEach((d) => d());
 
     // 아래 띠
     const bandY = H - padBottom - band;

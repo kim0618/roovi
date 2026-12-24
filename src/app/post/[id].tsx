@@ -94,12 +94,23 @@ export default function PostDetail() {
         <View style={st.inputRow}>
           <TextInput
             value={text}
-            onChangeText={setText}
+            onChangeText={(t) => setText(t.replace(/\n/g, ''))}
             placeholder="댓글 남기기"
             placeholderTextColor={theme.faint}
             maxLength={200}
+            // 12/23 갤럭시 크롬: 한 줄 칸(input)이면 자판 위에 열쇠·카드·위치 줄이 하나 더 떠서 화면을 가렸다.
+            // 여러 줄 칸(textarea)엔 안 뜬다. 보이는 건 한 줄 그대로, 엔터는 보내기
+            multiline
+            submitBehavior="submit"
             onSubmitEditing={send}
-            style={[st.input, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+            // 웹 여러 줄 칸은 엔터를 보내기로 치지 않아서 직접 받는다(한글 조합 중 엔터는 글자 확정이라 뺀다)
+            onKeyPress={(e) => {
+              const n = e.nativeEvent as unknown as { key: string; shiftKey?: boolean; isComposing?: boolean };
+              if (Platform.OS !== 'web' || n.key !== 'Enter' || n.shiftKey || n.isComposing) return;
+              e.preventDefault();
+              void send();
+            }}
+            style={[st.input, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none', paddingTop: 12, lineHeight: 20 } as object)]}
           />
           <Pressable onPress={send} disabled={!text.trim()} accessibilityRole="button" accessibilityLabel="보내기" style={[st.send, !text.trim() && { opacity: 0.35 }]}>
             <Ionicons name="arrow-up" size={18} color="#fff" />

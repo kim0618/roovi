@@ -43,12 +43,12 @@ export const preloadKakao = () => {
   if (KEY) void load().catch(() => {});
 };
 
-export async function shareToKakao(p: { title: string; description: string; url: string; imageUrl: string; button: string }) {
+export async function shareToKakao(p: { title: string; description: string; url: string; imageUrl: string; imageWidth?: number; imageHeight?: number; button: string }) {
   const K = await load();
   const link = { mobileWebUrl: p.url, webUrl: p.url };
   K.Share.sendDefault({
     objectType: 'feed',
-    content: { title: p.title, description: p.description, imageUrl: p.imageUrl, link },
+    content: { title: p.title, description: p.description, imageUrl: p.imageUrl, imageWidth: p.imageWidth, imageHeight: p.imageHeight, link },
     buttons: [{ title: p.button, link }],
   });
 }

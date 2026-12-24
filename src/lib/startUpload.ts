@@ -120,5 +120,25 @@ export async function choosePhoto(camera: boolean, dismiss?: (after?: () => void
   if (dismiss) await new Promise<void>((done) => dismiss(done));
   else closeUploadSheet();
   const res = await pending.finally(() => camera && clearCameraMark());
-  if (!res.canceled && onPick) onPick(res.assets[0].uri);
+  if (res.canceled || !onPick) return;
+  const uri = await keepPicked(res.assets[0].uri);
+  if (uri) onPick(uri);
+  else notify('사진을 읽지 못했어요. 다시 골라 주세요');
+}
+
+/**
+ * 12/23 갤럭시 실기기: 사진 선택 창이 준 웹 사진 주소(blob)는 파일을 잠깐 읽을 권한만 들고 있어서,
+ * 한 줄을 쓰는 동안 권한이 끝나면 [올리기] 때 "Failed to load the image"로 실패했다(화면엔 이미 그려 둔 그림이 남아 있어 멀쩡해 보임).
+ * 고른 순간 내용을 메모리로 복사해 새 주소를 만든다. 앱(네이티브)은 파일 경로라 그대로
+ */
+async function keepPicked(uri: string): Promise<string | null> {
+  if (Platform.OS !== 'web' || !uri.startsWith('blob:')) return uri;
+  try {
+    const src = await (await fetch(uri)).blob();
+    const copy = new Blob([await src.arrayBuffer()], { type: src.type || 'image/jpeg' });
+    URL.revokeObjectURL(uri);
+    return URL.createObjectURL(copy);
+  } catch {
+    return null;
+  }
 }
