@@ -9,11 +9,9 @@ import { Dimensions, Platform, Pressable, StyleSheet, Text, TextInput, View } fr
 import { getMyRooms, getUploadState, uploadPost, useQuery } from '@/data/api';
 import type { Room } from '@/data/types';
 import { openUploadSheet, pickedPhoto } from '@/lib/startUpload';
-import { Btn, ErrorBox, goBack, Loading, Notice, notify, Screen, T, theme } from '@/ui/kit';
+import { Btn, ErrorBox, goBack, INK, Loading, Notice, notify, Polaroid, Screen, T, theme } from '@/ui/kit';
 
 const HAND = 'NanumPenScript';
-const INK = '#3B2F27';
-const PAPER = '#FCFAF5';
 const MAX = 80;
 /** 한 줄 칸 글씨 한 줄 높이 */
 const HAND_LINE = 30;
@@ -84,41 +82,50 @@ export default function Upload() {
       {!s.blocked && left <= 0 && <Notice tone="warn">오늘 10장을 다 올렸어요</Notice>}
 
       {/* 폴라로이드: 사진 + 아래 흰 칸에 손글씨 한 줄 */}
-      <View style={[st.polaroid, { width: paperW }]}>
-        <View style={st.shot}>
-          <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
-          <Pressable
-            ref={changeRef}
-            onPress={() => changeRef.current?.measureInWindow((x, y, w, h) => openUploadSheet({ title: '사진 바꾸기', anchor: { x, y, w, h }, onPick: setPhoto }))} hitSlop={8} accessibilityRole="button" accessibilityLabel="다른 사진 고르기" style={st.change}>
-            <Ionicons name="images-outline" size={15} color="#fff" />
-            <Text style={st.changeText}>바꾸기</Text>
-          </Pressable>
-        </View>
-        <View style={st.caption}>
-          {/* 12/21 사용자 "텍스트 쓰는것도 없는데": 비어 있을 땐 연필 + 쓰는 줄로 칸임을 보이게. 글은 폴라로이드 오른쪽 아래에 쓰듯 오른쪽 정렬("오른쪽에 써지는게 더 자연스럽지않나") */}
-          {/* 길게 쓰면 칸이 다섯 줄까지 자라고, 40자를 넘으면 글씨를 조금 줄인다(좁은 폰에서 80자가 다섯 줄)(한 줄 칸이면 앞부분이 밀려 안 보였음, 12/23). 줄바꿈 글자는 받지 않는다 */}
-          <TextInput
-            value={message}
-            onChangeText={(t) => setMessage(t.replace(/\n/g, ''))}
-            multiline
-            submitBehavior="blurAndSubmit"
-            onContentSizeChange={(e) => setMsgH(Math.min(line * 5, Math.max(line, Math.ceil(e.nativeEvent.contentSize.height))))}
-            placeholder="한 줄 남기기"
-            placeholderTextColor="rgba(59,47,39,0.55)"
-            maxLength={MAX}
-            accessibilityLabel="한 줄 남기기"
-            spellCheck={false}
-            autoCorrect={false}
-            style={[st.hand, { height: msgH, fontSize: line === HAND_LINE ? 24 : 20, lineHeight: line, fontFamily: fontsLoaded ? HAND : undefined }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none' } as object)]}
-          />
-          {!message && <Ionicons name="pencil" size={17} color="rgba(59,47,39,0.55)" />}
-          {message.length >= MAX * 0.8 && (
-            <Text style={st.count}>
-              {message.length}/{MAX}
-            </Text>
-          )}
-        </View>
-      </View>
+      <Polaroid
+        width={paperW}
+        tilt={-1}
+        lift="high"
+        pad={12}
+        style={st.paper}
+        photo={
+          <>
+            <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+            <Pressable
+              ref={changeRef}
+              onPress={() => changeRef.current?.measureInWindow((x, y, w, h) => openUploadSheet({ title: '사진 바꾸기', anchor: { x, y, w, h }, onPick: setPhoto }))} hitSlop={8} accessibilityRole="button" accessibilityLabel="다른 사진 고르기" style={st.change}>
+              <Ionicons name="images-outline" size={15} color="#fff" />
+              <Text style={st.changeText}>바꾸기</Text>
+            </Pressable>
+          </>
+        }
+        caption={
+          <View style={st.caption}>
+            {/* 12/21 사용자 "텍스트 쓰는것도 없는데": 비어 있을 땐 연필 + 쓰는 줄로 칸임을 보이게. 글은 폴라로이드 오른쪽 아래에 쓰듯 오른쪽 정렬("오른쪽에 써지는게 더 자연스럽지않나") */}
+            {/* 길게 쓰면 칸이 다섯 줄까지 자라고, 40자를 넘으면 글씨를 조금 줄인다(좁은 폰에서 80자가 다섯 줄)(한 줄 칸이면 앞부분이 밀려 안 보였음, 12/23). 줄바꿈 글자는 받지 않는다 */}
+            <TextInput
+              value={message}
+              onChangeText={(t) => setMessage(t.replace(/\n/g, ''))}
+              multiline
+              submitBehavior="blurAndSubmit"
+              onContentSizeChange={(e) => setMsgH(Math.min(line * 5, Math.max(line, Math.ceil(e.nativeEvent.contentSize.height))))}
+              placeholder="한 줄 남기기"
+              placeholderTextColor="rgba(59,47,39,0.55)"
+              maxLength={MAX}
+              accessibilityLabel="한 줄 남기기"
+              spellCheck={false}
+              autoCorrect={false}
+              style={[st.hand, { height: msgH, fontSize: line === HAND_LINE ? 24 : 20, lineHeight: line, fontFamily: fontsLoaded ? HAND : undefined }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none' } as object)]}
+            />
+            {!message && <Ionicons name="pencil" size={17} color="rgba(59,47,39,0.55)" />}
+            {message.length >= MAX * 0.8 && (
+              <Text style={st.count}>
+                {message.length}/{MAX}
+              </Text>
+            )}
+          </View>
+        }
+      />
 
       {/* 보낼 룸: 공유창처럼 룸 커버 동그라미 */}
       <View style={{ gap: 10 }}>
@@ -154,21 +161,7 @@ function RoomPick({ room, on, onPress }: { room: Room; on: boolean; onPress: () 
 }
 
 const st = StyleSheet.create({
-  polaroid: {
-    alignSelf: 'center',
-    marginTop: 8,
-    padding: 12,
-    paddingBottom: 0,
-    backgroundColor: PAPER,
-    borderRadius: 3,
-    transform: [{ rotate: '-1deg' }],
-    shadowColor: '#000',
-    shadowOpacity: 0.55,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  shot: { width: '100%', aspectRatio: 4 / 5, backgroundColor: '#18171A', overflow: 'hidden' },
+  paper: { alignSelf: 'center', marginTop: 8 },
   change: { position: 'absolute', top: 10, right: 10, flexDirection: 'row', alignItems: 'center', gap: 5, height: 30, paddingHorizontal: 11, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.55)' },
   changeText: { color: '#fff', fontSize: 13, fontWeight: '600' },
   caption: { minHeight: 52, paddingVertical: 10, marginTop: 6, marginBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(59,47,39,0.16)' },

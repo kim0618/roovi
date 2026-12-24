@@ -1,15 +1,12 @@
-import { NanumPenScript_400Regular } from '@expo-google-fonts/nanum-pen-script/400Regular';
-import { useFonts } from 'expo-font';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getInvite, getMe, joinByInvite, useQuery, useScenario } from '@/data/api';
-import { Avatar, Btn, ErrorBox, Loading, notify, theme, Wordmark } from '@/ui/kit';
+import { Avatar, Btn, ErrorBox, Loading, notify, Polaroid, PolaroidLine, theme, Wordmark } from '@/ui/kit';
 import { pushOnce } from '@/lib/nav';
 
-const HAND = 'NanumPenScript';
 
 /**
  * 초대 링크로 들어온 화면 (12/15): 폴라로이드 초대장 한 장
@@ -22,8 +19,6 @@ export default function InviteLanding() {
   const { token } = useLocalSearchParams<{ token: string }>();
   const sc = useScenario();
   const q = useQuery(() => getInvite(token), [token]);
-  const [fontsLoaded] = useFonts({ [HAND]: NanumPenScript_400Regular });
-  const hand = fontsLoaded ? HAND : undefined;
   const v = q.data;
   const ok = v?.status === 'ok' ? v : undefined;
   const me = useQuery(getMe);
@@ -60,13 +55,18 @@ export default function InviteLanding() {
                 <Text style={st.fromText}>{ok.inviter.name}님이 초대했어요</Text>
               </View>
             )}
-            <Animated.View style={[st.polaroid, !ok && { opacity: theme.dark ? 0.45 : 1, transform: [{ rotate: '2deg' }] }, ok && { transform: [{ rotate: '-2deg' }, { scale: bump.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) }] }]}>
-              <View style={[st.shot, { backgroundColor: ok ? ok.room.coverColor : theme.dark ? '#2A292E' : theme.line }]}>
-                {ok ? <Text style={st.initial}>{ok.room.name.slice(0, 1)}</Text> : null}
-              </View>
-              <Text numberOfLines={1} style={[st.hand, { fontFamily: hand }]}>
-                {ok ? ok.room.name : ' '}
-              </Text>
+            <Animated.View style={[!ok && { opacity: theme.dark ? 0.45 : 1, transform: [{ rotate: '2deg' }] }, ok && { transform: [{ rotate: '-1deg' }, { scale: bump.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) }] }]}>
+              <Polaroid
+                width={230}
+                lift="high"
+                photoBg={ok ? ok.room.coverColor : theme.dark ? '#2A292E' : theme.line}
+                photo={ok ? <View style={st.shot}><Text style={st.initial}>{ok.room.name.slice(0, 1)}</Text></View> : null}
+                caption={
+                  <PolaroidLine big lines={1}>
+                    {ok ? ok.room.name : ' '}
+                  </PolaroidLine>
+                }
+              />
             </Animated.View>
             {ok ? (
               <View style={{ alignItems: 'center', gap: 6 }}>
@@ -137,22 +137,8 @@ const st = StyleSheet.create({
   body: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 22, paddingHorizontal: 28 },
   from: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   fromText: { color: theme.text, fontSize: 15, fontWeight: '600' },
-  polaroid: {
-    width: 230,
-    padding: 11,
-    paddingBottom: 0,
-    backgroundColor: '#FCFAF5',
-    borderRadius: 3,
-    transform: [{ rotate: '-2deg' }],
-    shadowColor: '#000',
-    shadowOpacity: 0.5,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
-  },
-  shot: { width: '100%', aspectRatio: 1, alignItems: 'center', justifyContent: 'center' },
+  shot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   initial: { color: '#3B2F27', fontSize: 68, fontWeight: '800' },
-  hand: { color: '#3B2F27', fontSize: 28, height: 56, lineHeight: 56, textAlign: 'center' },
   meta: { color: theme.text, fontSize: 14 },
   sub: { color: theme.sub, fontSize: 13, textAlign: 'center' },
   title: { color: theme.text, fontSize: 20, fontWeight: '800', textAlign: 'center' },

@@ -103,8 +103,14 @@ function loginView(message = '') {
       start();
     }
   } }, h('h1', {}, h('i', {}, 'roovi'), '관리'), email, pw, err, btn);
+  // 이 PC에서 띄운 관리자 웹이면 아이디·비밀번호를 채워 둔다(scripts/admin-serve.mjs의 autofill.js)
+  const fill = window.ROOVI_ADMIN_AUTOFILL;
+  if (fill) {
+    email.value = fill.id;
+    pw.value = fill.pw;
+  }
   app.replaceChildren(form);
-  (email.value ? pw : email).focus();
+  (fill ? btn : email.value ? pw : email).focus();
 }
 
 async function start() {

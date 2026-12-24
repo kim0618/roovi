@@ -5,7 +5,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 
-import type { RecordDate } from '@/lib/day';
+import { expiresAtOf, type RecordDate } from '@/lib/day';
 
 import type { AppNotification, DevScenario, Invite, NotificationKind, Post, Report, Room, User } from '../types';
 import { supabase } from './client';
@@ -311,6 +311,10 @@ const avatarVersion = (key: unknown) => (typeof key === 'string' ? (/\/([0-9a-f]
 type Row = Record<string, unknown>;
 let loadedAt = 0;
 let loading: Promise<void> | undefined;
+// 로그인한 뒤 룸·사진을 한 번이라도 다 받았는지(invalidate와 달리 다시 받는 동안에도 true). 다른 계정으로 바뀌면 다시 false
+let loadedFor = '';
+/** 이 계정 자료를 한 번이라도 다 받았는지. 받기 전엔 룸이 비어 있어 "룸 없음"으로 잘못 판단하지 않게(12/24) */
+export const firstLoadDone = () => !!session.userId && loadedFor === session.userId;
 
 /** 마지막으로 서버에서 받은 지 얼마나 됐는지(ms). 앱이 다시 앞으로 나왔을 때 새로 받을지 정한다 */
 export const loadedAge = () => Date.now() - loadedAt;
@@ -446,6 +450,7 @@ async function load() {
   remoteDb.quota = { used: upload.used, limit: upload.limit };
   remoteDb.scenario = { ...remoteDb.scenario, uploadBlocked: upload.blocked };
   loadedAt = Date.now();
+  loadedFor = session.userId;
   afterLoad?.();
 }
 
@@ -468,7 +473,13 @@ function noteOf(n: Row): AppNotification {
     const last = [...(post?.comments ?? [])].reverse().find((c) => c.authorId === actorId);
     text = last ? `${actor}님이 댓글을 남겼어요: ${last.text}` : `${actor}님이 댓글을 남겼어요`;
   } else if (kind === 'joined') text = actorId === session.userId ? `${room}에 들어왔어요` : `${actor}님이 ${room}에 들어왔어요`;
-  else if (kind === 'expiring' && date) text = `${room} ${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} 사진이 내일 새벽 4시에 사라져요`;
+  else if (kind === 'expiring' && date) {
+    // 문구는 볼 때 기준(12/24: 전날 받은 알림이 다음 날에도 "내일 사라져요"로 남아 있었음). 지났으면 "사라졌어요", 자정이 지났으면 "오늘"
+    const exp = expiresAtOf(date);
+    const kstDay = (t: number) => Math.floor((t + 9 * 3600e3) / 86400e3);
+    const when = Date.now() >= exp ? '' : kstDay(Date.now()) === kstDay(exp) ? '오늘 ' : '내일 ';
+    text = `${room} ${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} 사진이 ${when ? `${when}새벽 4시에 사라져요` : '사라졌어요'}`;
+  }
   return { id: String(n.id), kind, roomId, postId, actorId, date, text, createdAt: ms(n.created_at as string), read: !!n.read_at };
 }
 

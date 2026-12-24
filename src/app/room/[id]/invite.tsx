@@ -1,7 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { NanumPenScript_400Regular } from '@expo-google-fonts/nanum-pen-script/400Regular';
 import * as Clipboard from 'expo-clipboard';
-import { useFonts } from 'expo-font';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
@@ -12,11 +10,10 @@ import { openAvatarSheet } from '@/lib/startUpload';
 import type { Invite } from '@/data/types';
 import { canKakaoShare, preloadKakao, shareToKakao } from '@/lib/kakaoShare';
 import { siteUrl } from '@/lib/site';
-import { Avatar, Btn, Choice, confirmAsk, ErrorBox, notify, Notice, Screen, theme, ToggleRow } from '@/ui/kit';
+import { Avatar, Btn, Choice, confirmAsk, ErrorBox, notify, Notice, Polaroid, PolaroidLine, Screen, theme, ToggleRow } from '@/ui/kit';
 import { KakaoMark } from '@/ui/SignIn';
 
 const HOUR = 60 * 60 * 1000;
-const HAND = 'NanumPenScript';
 
 // 12/21: 예전엔 roovi.pages.dev(다른 서비스 주소)로 만들고 있었다
 function linkOf(inv: Invite) {
@@ -56,7 +53,6 @@ export default function InviteScreen() {
   const { id, fresh } = useLocalSearchParams<{ id: string; fresh?: string }>();
   const room = useQuery(() => getRoom(id), [id]);
   const invites = useQuery(() => getInvites(id), [id]);
-  const [fontsLoaded] = useFonts({ [HAND]: NanumPenScript_400Regular });
   const [hours, setHours] = useState(24);
   const [uses, setUses] = useState(5);
   const [includeToday, setIncludeToday] = useState(false);
@@ -142,28 +138,38 @@ export default function InviteScreen() {
         {fan.map((uri, i) => (
           <FanCard key={uri} uri={uri} side={i === 0 ? -1 : 1} />
         ))}
-      <View ref={coverRef} style={st.polaroid}>
-        <Pressable
-          disabled={!isOwner || coverBusy}
-          onPress={() => openAvatarSheet((uri) => changeCover(uri), cover ? () => changeCover(null) : undefined, '대표 사진', coverRef.current)}
-          accessibilityRole={isOwner ? 'button' : 'image'}
-          accessibilityLabel={isOwner ? '대표 사진 바꾸기' : '대표 사진'}
-          style={[st.shot, { backgroundColor: front ? theme.fill : room.data?.room.coverColor ?? theme.fill }]}>
-          {front ? <Image source={{ uri: front }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} /> : <Text style={st.initial}>{name.slice(0, 1)}</Text>}
-          {coverBusy && (
-            <View style={[StyleSheet.absoluteFill, st.coverBusy]}>
-              <ActivityIndicator color="#fff" />
-            </View>
-          )}
-          {isOwner && !coverBusy && (
-            <View style={st.coverBadge}>
-              <Ionicons name="camera" size={14} color="#fff" />
-            </View>
-          )}
-        </Pressable>
-        <Text numberOfLines={1} style={[st.hand, { fontFamily: fontsLoaded ? HAND : undefined }]}>
-          {name}
-        </Text>
+      <View ref={coverRef} style={st.front}>
+        <Polaroid
+          width={220}
+          tilt={-1}
+          lift="high"
+          photoBg={front ? theme.fill : room.data?.room.coverColor ?? theme.fill}
+          photo={
+            <Pressable
+              disabled={!isOwner || coverBusy}
+              onPress={() => openAvatarSheet((uri) => changeCover(uri), cover ? () => changeCover(null) : undefined, '대표 사진', coverRef.current)}
+              accessibilityRole={isOwner ? 'button' : 'image'}
+              accessibilityLabel={isOwner ? '대표 사진 바꾸기' : '대표 사진'}
+              style={st.shot}>
+              {front ? <Image source={{ uri: front }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} /> : <Text style={st.initial}>{name.slice(0, 1)}</Text>}
+              {coverBusy && (
+                <View style={[StyleSheet.absoluteFill, st.coverBusy]}>
+                  <ActivityIndicator color="#fff" />
+                </View>
+              )}
+              {isOwner && !coverBusy && (
+                <View style={st.coverBadge}>
+                  <Ionicons name="camera" size={14} color="#fff" />
+                </View>
+              )}
+            </Pressable>
+          }
+          caption={
+            <PolaroidLine big lines={1}>
+              {name}
+            </PolaroidLine>
+          }
+        />
       </View>
       </View>
       <View style={st.members}>
@@ -255,20 +261,16 @@ function FanCard({ uri, side }: { uri: string; side: -1 | 1 }) {
   return (
     <Animated.View
       style={[
-        st.polaroid,
         st.back,
         {
           transform: [
             { translateX: t.interpolate({ inputRange: [0, 1], outputRange: [0, side * 58] }) },
             { translateY: t.interpolate({ inputRange: [0, 1], outputRange: [0, 14] }) },
-            { rotate: t.interpolate({ inputRange: [0, 1], outputRange: ['-2deg', `${side * 11}deg`] }) },
+            { rotate: t.interpolate({ inputRange: [0, 1], outputRange: ['-1deg', `${side * 11}deg`] }) },
           ],
         },
       ]}>
-      <View style={st.shot}>
-        <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
-      </View>
-      <View style={{ height: 52 }} />
+      <Polaroid width={220} lift="high" photo={<Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" />} caption={<PolaroidLine big lines={1}> </PolaroidLine>} />
     </Animated.View>
   );
 }
@@ -296,25 +298,11 @@ const st = StyleSheet.create({
   kakaoText: { fontSize: 16, fontWeight: '600', color: 'rgba(0,0,0,0.85)' },
   fanBox: { alignItems: 'center', marginTop: 12 },
   back: { position: 'absolute', top: 0, opacity: 0.9 },
-  polaroid: {
-    alignSelf: 'center',
-    width: 220,
-    padding: 10,
-    paddingBottom: 0,
-    backgroundColor: '#FCFAF5',
-    borderRadius: 3,
-    transform: [{ rotate: '-2deg' }],
-    shadowColor: '#000',
-    shadowOpacity: 0.5,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  shot: { width: '100%', aspectRatio: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  front: { alignSelf: 'center' },
+  shot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   initial: { color: '#3B2F27', fontSize: 64, fontWeight: '800' },
   coverBusy: { backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
   coverBadge: { position: 'absolute', right: 8, bottom: 8, width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
-  hand: { color: '#3B2F27', fontSize: 26, height: 52, lineHeight: 52, textAlign: 'center' },
   members: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 10 },
   count: { color: theme.sub, fontSize: 13 },
   opts: { borderRadius: 14, backgroundColor: theme.fill, paddingHorizontal: 14, paddingVertical: 4, paddingBottom: 10 },

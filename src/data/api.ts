@@ -509,7 +509,8 @@ export async function getUploadState(): Promise<UploadState> {
 /** + 를 눌렀을 때 선택창을 띄울지 바로 판단(웹은 누른 그 자리에서 파일 창을 열어야 해서 기다리지 않는다). 막혔으면 안내 문구 */
 export function uploadLockReason(): string | undefined {
   if (db.scenario.uploadBlocked) return '지금은 사진을 올릴 수 없어요';
-  if (!db.rooms.some((r) => myMembership(r))) return '먼저 룸을 만들어 주세요';
+  // 앱을 연 직후엔 룸 목록을 아직 받는 중이라 비어 있다: 그때 누르면 룸이 있는데도 "먼저 룸을 만들어"가 떴다(12/24 운영). 받기 전엔 막지 않는다
+  if ((!REMOTE || R.firstLoadDone()) && !db.rooms.some((r) => myMembership(r))) return '먼저 룸을 만들어 주세요';
   if (db.scenario.dailyLimitReached || db.quota.used >= db.quota.limit) return '오늘은 10장을 모두 올렸어요. 새벽 4시에 다시 채워져요.';
   return undefined;
 }

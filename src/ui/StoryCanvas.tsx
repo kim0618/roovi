@@ -6,12 +6,12 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { shortLabel, weekdayOf } from '@/lib/day';
-import { Wordmark } from '@/ui/kit';
+import { INK, PAPER, POLA_PHOTO_H, Wordmark } from '@/ui/kit';
 
 /**
  * STORY 이미지 (12/14 확정 방향, 근거 docs/08-sns-research.md)
  * - 비율: 9:16(인스타 스토리·릴스 규격). 상세 화면에선 비율 고르기 없음
- * - 장식은 폴라로이드 틀 하나(흰 테두리 + 손글씨 이름). 테이프·꽃 같은 덧장식 없음
+ * - 장식은 폴라로이드 틀 하나(흰 테두리 + 4:5 사진 + 손글씨 이름). 테이프·꽃 같은 덧장식 없음
  * - 배경은 앱과 같은 검정 계열
  * - 룸 이름·날짜는 아래 띠에, roovi는 그 오른쪽에 작게
  * - 9:16은 인스타 스토리에서 위(계정 표시)·아래(답장 칸)가 가려지므로 비워 둔다
@@ -20,9 +20,10 @@ import { Wordmark } from '@/ui/kit';
 export type StoryCanvasEntry = { id: string; name: string; photo: string };
 
 const HAND = 'NanumPenScript';
-const INK = '#3B2F27';
 // 사진마다 기울기 (같은 STORY는 늘 같은 모양이 나오게 고정 값)
 const TILT = [-2, 1.6, 1.2, -1.5, 2, -1, -1.8, 1.3, 2.1, -1.2];
+// 사진 높이 = 폭 × 1.25 (4:5): 다른 화면 폴라로이드와 같은 값(kit POLA_PHOTO_H). save.tsx도 같은 값
+const PHOTO_H = POLA_PHOTO_H;
 
 /**
  * preview: 앱 안 미리보기. 인스타 스토리에 가려지는 위·아래 자리를 줄여 사진을 키운다(저장 이미지는 preview 없이 그대로 비움)
@@ -45,13 +46,14 @@ export function StoryCanvas({ entries, roomName, date, ratio = 9 / 16, preview =
   const OVER = 0.15; // 겹치는 정도 = 폴라로이드 높이의 15%
   const gapX = (cols >= 3 ? -4 : stack ? 6 : 14) * k;
   const gapY = (cols >= 3 ? 8 : 12) * k;
-  // 폴라로이드 한 장 = 사진(정사각) + 테두리(위·옆 pad, 아래 이름 칸)
+  // 폴라로이드 한 장 = 사진(4:5, 올리기·룸·사진 상세와 같은 비율, 12/24) + 테두리(위·옆 pad, 아래 이름 칸)
   const fit = (w: number) => {
     const pad = Math.max(4 * k, w * 0.05);
     const bottom = Math.max(18 * k, w * 0.2);
-    return { w, pad, bottom, h: w + pad + bottom };
+    return { w, pad, bottom, h: pad + (w - pad * 2) * PHOTO_H + bottom };
   };
-  let w = n <= 1 ? area.w * 0.78 : (area.w - gapX * (cols - 1)) / cols;
+  // 쌓는 줄은 좌우로 6%씩 어긋나고 기울기도 있어, 폭에 맞출 때 그만큼(약 0.2장) 남겨야 양끝이 칸에 잘리지 않는다(12/24 8명에서 잘림)
+  let w = n <= 1 ? area.w * 0.78 : (area.w - gapX * (cols - 1)) / (cols + (stack ? 0.2 : 0));
   // 높이에 안 들어가면 줄인다 (폴라로이드 높이 = w × 1.25 + 여백)
   const totalH = (c: { h: number }) => (stack ? c.h * rows - c.h * OVER * (rows - 1) : c.h * rows + gapY * (rows - 1));
   while (w > 0 && totalH(fit(w)) > area.h) w -= 1;
@@ -95,7 +97,7 @@ export function StoryCanvas({ entries, roomName, date, ratio = 9 / 16, preview =
                 const i = r * cols + c;
                 return (
                   <View key={e.id} style={[st.polaroid, { width: card.w, padding: card.pad, paddingBottom: 0, shadowRadius: 8 * k, transform: [{ rotate: `${TILT[i % TILT.length]}deg` }] }]}>
-                    <Image source={{ uri: e.photo }} style={{ width: card.w - card.pad * 2, aspectRatio: 1 }} contentFit="cover" onLoad={() => setLoaded((v) => v + 1)} onError={() => setLoaded((v) => v + 1)} />
+                    <Image source={{ uri: e.photo }} style={{ width: card.w - card.pad * 2, aspectRatio: 1 / PHOTO_H }} contentFit="cover" onLoad={() => setLoaded((v) => v + 1)} onError={() => setLoaded((v) => v + 1)} />
                     <View style={{ height: card.bottom, justifyContent: 'center' }}>
                       <Text numberOfLines={1} style={{ fontFamily: hand, color: INK, fontSize: Math.max(15 * k, Math.min(26 * k, card.w * 0.15)) }}>
                         {e.name}
@@ -131,7 +133,7 @@ const st = StyleSheet.create({
   root: { width: '100%', borderRadius: 6, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
   area: { flex: 1, justifyContent: 'center' },
   polaroid: {
-    backgroundColor: '#FCFAF5',
+    backgroundColor: PAPER,
     borderRadius: 2,
     shadowColor: '#000000',
     shadowOpacity: 0.5,

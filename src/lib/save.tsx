@@ -9,7 +9,7 @@ import { shortLabel, weekdayOf } from "@/lib/day";
 import { closeSheet, showSheet } from "@/lib/overlay";
 import { saveToLibrary } from "@/lib/saveNative";
 import { captureStory } from "@/lib/storyShot";
-import { notify, theme, WORDMARK_FONT } from "@/ui/kit";
+import { INK, notify, PAPER, POLA_PHOTO_H as PHOTO_H, theme, WORDMARK_FONT } from "@/ui/kit";
 
 /** saved: 내려받음(앱은 사진첩에 넣음), shared: 공유 창에서 골랐음, cancel: 공유 창을 닫음, denied: 앱에서 사진 권한을 안 줌, fail: 실패 */
 export type SaveResult = "saved" | "shared" | "cancel" | "denied" | "fail";
@@ -361,13 +361,14 @@ export async function saveStoryImage(
     const fit = (w: number) => {
       const pad = Math.max(4 * k, w * 0.05);
       const bottom = Math.max(18 * k, w * 0.2);
-      return { w, pad, bottom, h: w + pad + bottom };
+      return { w, pad, bottom, h: pad + (w - pad * 2) * PHOTO_H + bottom };
     };
     const totalH = (c: { h: number }) =>
       stack
         ? c.h * rows - c.h * OVER * (rows - 1)
         : c.h * rows + gapY * (rows - 1);
-    let w = n <= 1 ? area.w * 0.78 : (area.w - gapX * (cols - 1)) / cols;
+    // 쌓는 줄은 좌우로 6%씩 어긋나고 기울기도 있어, 폭에 맞출 때 그만큼(약 0.2장) 남겨야 양끝이 칸에 잘리지 않는다(12/24 8명에서 잘림)
+    let w = n <= 1 ? area.w * 0.78 : (area.w - gapX * (cols - 1)) / (cols + (stack ? 0.2 : 0));
     while (w > 0 && totalH(fit(w)) > area.h) w -= 1;
     const card = fit(Math.max(0, w));
     const nameSize = Math.max(15 * k, Math.min(26 * k, card.w * 0.15));
@@ -395,30 +396,33 @@ export async function saveStoryImage(
         g.shadowColor = "rgba(0,0,0,0.5)";
         g.shadowBlur = 8 * k;
         g.shadowOffsetY = 4 * k;
-        g.fillStyle = "#FCFAF5";
+        g.fillStyle = PAPER;
         g.fillRect(0, 0, card.w, card.h);
         g.shadowColor = "transparent";
         const side = card.w - card.pad * 2;
+        const photoH = side * PHOTO_H;
         const img = imgs[i];
-        const s = Math.min(img.width, img.height);
+        // 4:5로 가운데를 잘라 넣는다(화면의 contentFit cover와 같게)
+        const sw = Math.min(img.width, img.height / PHOTO_H);
+        const sh = sw * PHOTO_H;
         g.drawImage(
           img,
-          (img.width - s) / 2,
-          (img.height - s) / 2,
-          s,
-          s,
+          (img.width - sw) / 2,
+          (img.height - sh) / 2,
+          sw,
+          sh,
           card.pad,
           card.pad,
           side,
-          side,
+          photoH,
         );
-        g.fillStyle = "#3B2F27";
+        g.fillStyle = INK;
         g.font = `${nameSize}px "${HAND}"`;
         g.textBaseline = "middle";
         g.fillText(
           clip(g, e.name, side),
           card.pad,
-          card.pad + side + card.bottom / 2,
+          card.pad + photoH + card.bottom / 2,
         );
         g.restore();
         });

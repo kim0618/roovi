@@ -5,13 +5,12 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { meId, now, toggleReaction, userById } from '@/data/api';
 import type { Post } from '@/data/types';
 import { formatAgo, formatTime } from '@/lib/day';
-import { Avatar, HAND_FONT, PAPER, Photo, theme } from '@/ui/kit';
+import { Avatar, Photo, Polaroid, PolaroidLine, theme } from '@/ui/kit';
 import { Burst, DoubleTap } from '@/ui/motion';
 import { pushOnce } from '@/lib/nav';
 
 /** 하트 말고 고를 수 있는 반응 (사진 상세와 같은 6개 중 나머지) */
 const MORE = ['😂', '😮', '😢', '👍', '🎉'];
-const INK = '#3B2F27';
 
 /**
  * 사진 카드 = 폴라로이드 (12/15 2차, "우리 앱만의 모양이 피드에서 끊긴다" 보완)
@@ -47,18 +46,20 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
         onSingle={() => pushOnce(`/post/${p.id}`)}
         onDouble={() => !heart && toggleReaction(p.id, '❤️')}
         accessibilityLabel={`${author.name}의 사진`}
-        style={[st.paper, { transform: [{ rotate: `${tilt}deg` }] }]}>
-        <View>
-          <Photo uri={p.photo} radius={2} />
-          <View style={st.pill} pointerEvents="none">
-            <Avatar user={author} size={20} />
-            <Text style={st.pillName}>{p.authorId === meId() ? '나' : author.name}</Text>
-            <Text style={st.pillTime}>{room ? `${room.name} · ${formatAgo(p.createdAt, now())}` : formatTime(p.createdAt)}</Text>
-          </View>
-        </View>
-        <Text numberOfLines={2} style={[st.hand, { fontFamily: HAND_FONT }]}>
-          {p.message}
-        </Text>
+        style={{ transform: [{ rotate: `${tilt}deg` }] }}>
+        <Polaroid
+          photo={
+            <>
+              <Photo uri={p.photo} radius={0} />
+              <View style={st.pill} pointerEvents="none">
+                <Avatar user={author} size={20} />
+                <Text style={st.pillName}>{p.authorId === meId() ? '나' : author.name}</Text>
+                <Text style={st.pillTime}>{room ? `${room.name} · ${formatAgo(p.createdAt, now())}` : formatTime(p.createdAt)}</Text>
+              </View>
+            </>
+          }
+          caption={<PolaroidLine>{p.message}</PolaroidLine>}
+        />
       </DoubleTap>
 
       <View style={st.bar}>
@@ -124,17 +125,6 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
 }
 
 const st = StyleSheet.create({
-  paper: {
-    backgroundColor: PAPER,
-    padding: 10,
-    paddingBottom: 4,
-    borderRadius: 3,
-    shadowColor: '#000',
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-  },
-  hand: { color: INK, fontSize: 24, lineHeight: 30, minHeight: 34, paddingHorizontal: 4, paddingTop: 4 },
   pill: { position: 'absolute', top: 8, left: 8, flexDirection: 'row', alignItems: 'center', gap: 6, height: 28, paddingLeft: 4, paddingRight: 10, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.5)' },
   pillName: { color: '#fff', fontSize: 13, fontWeight: '700' },
   pillTime: { color: 'rgba(255,255,255,0.75)', fontSize: 12 },

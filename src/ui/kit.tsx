@@ -84,6 +84,10 @@ export const WORDMARK_FONT = 'Fraunces_600SemiBold_Italic';
 export const HAND_FONT = 'NanumPenScript';
 /** 폴라로이드 종이 색 */
 export const PAPER = '#FCFAF5';
+/** 폴라로이드 손글씨 잉크 색 */
+export const INK = '#3B2F27';
+/** 폴라로이드 사진 칸 높이 = 폭 × 1.25 (4:5). STORY 그림(StoryCanvas·save.tsx)도 이 값을 쓴다 */
+export const POLA_PHOTO_H = 1.25;
 
 /** 이름 글씨의 r·v 색: 검은 바탕·사진 위에서 묻히지 않게 버튼 루비보다 조금 밝게 (#111113 대비 4.7) */
 const ACCENT = theme.dark ? '#F0304F' : theme.primary;
@@ -488,6 +492,39 @@ export function Avatar({ user, size = 36, ring }: { user: User; size?: number; r
     </View>
   );
 }
+
+/**
+ * 루비 폴라로이드 한 장(12/24: 화면마다 따로 그리다 비율·종이·그림자가 어긋나서 하나로 묶음).
+ * 크림 종이 + 4:5 사진 칸(photo) + 아래 한 줄 칸(caption). 화면마다 다른 건 폭·기울기·그림자 세기뿐.
+ * 기울기 규칙: 크게 보는 화면(사진 상세)은 0, 혼자 놓인 한 장(올리기·초대하기·초대받은 화면)은 -1, 줄지어 놓인 카드(룸 피드)는 카드마다 ±0.6.
+ * STORY 그림은 그림 크기에 맞춰 직접 계산해 그리므로(StoryCanvas·save.tsx) 이 부품 대신 PAPER·INK·POLA_PHOTO_H를 같이 쓴다
+ */
+export function Polaroid({ photo, caption, width, tilt = 0, lift = 'low', pad = 10, photoBg, style }: { photo: ReactNode; caption?: ReactNode; width?: number; tilt?: number; lift?: 'low' | 'high'; pad?: number; photoBg?: string; style?: object }) {
+  return (
+    <View style={[pola.paper, lift === 'high' ? pola.high : pola.low, { padding: pad, paddingBottom: 0 }, width !== undefined && { width }, tilt ? { transform: [{ rotate: `${tilt}deg` }] } : null, style]}>
+      <View style={[pola.photo, photoBg ? { backgroundColor: photoBg } : null]}>{photo}</View>
+      {caption}
+    </View>
+  );
+}
+
+/** 폴라로이드 아래 손글씨 한 줄. big = 혼자 놓인 한 장(초대)의 가운데 이름 */
+export function PolaroidLine({ children, lines = 2, big = false }: { children: ReactNode; lines?: number; big?: boolean }) {
+  return (
+    <Text numberOfLines={lines} style={[pola.line, big && pola.lineBig, { fontFamily: HAND_FONT }]}>
+      {children}
+    </Text>
+  );
+}
+
+const pola = StyleSheet.create({
+  paper: { backgroundColor: PAPER, borderRadius: 3, shadowColor: '#000' },
+  low: { shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 4 },
+  high: { shadowOpacity: 0.5, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 6 },
+  photo: { width: '100%', aspectRatio: 1 / POLA_PHOTO_H, borderRadius: 2, overflow: 'hidden', backgroundColor: '#18171A' },
+  line: { color: INK, fontSize: 24, lineHeight: 30, minHeight: 34, paddingHorizontal: 4, paddingTop: 4, paddingBottom: 4 },
+  lineBig: { fontSize: 26, lineHeight: 32, paddingTop: 10, paddingBottom: 10, textAlign: 'center' },
+});
 
 export function Photo({ uri, ratio = 4 / 5, radius = 12, style }: { uri?: string; ratio?: number; radius?: number; style?: object }) {
   // 받는 동안은 회색 칸이 숨 쉬듯 깜빡인다(빈 칸이 그대로면 "사진이 없는" 것처럼 보였음, 12/23). 사진 주소가 바뀌면 다시 받는 중

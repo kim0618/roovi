@@ -5,7 +5,7 @@ import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } 
 
 import { addComment, blockUser, deleteComment, deletePost, editPost, getPost, meId, now, setStoryPost, toggleReaction, useQuery, userById } from '@/data/api';
 import { formatAgo, formatTime, recordDateOf, shortLabel, weekdayOf } from '@/lib/day';
-import { Avatar, confirmAsk, ErrorBox, goBack, notify, Photo, Screen, Skeleton, theme } from '@/ui/kit';
+import { Avatar, confirmAsk, ErrorBox, goBack, notify, Photo, Polaroid, PolaroidLine, Screen, Skeleton, theme } from '@/ui/kit';
 import { Burst, DoubleTap, StretchDots } from '@/ui/motion';
 import { PhotoViewer } from '@/ui/PhotoViewer';
 import { useBackToClose } from '@/lib/backClose';
@@ -193,31 +193,37 @@ export default function PostDetail() {
         </View>
       </View>
 
+      {/* 방 카드와 같은 폴라로이드(크림 종이 + 아래 손글씨 한 줄). 크게 보는 화면이라 기울이지 않는다(12/24 "들어가면 폴라로이드가 없어지네") */}
       {/* 사진: 위 점 = 그날 몇 번째, 양옆 누르거나 옆으로 밀면 이전·다음, 두 번 톡 = 좋아요 */}
-      <View {...swipe.panHandlers}>
-        <DoubleTap onDouble={() => !post.reactions.find((r) => r.emoji === '❤️')?.userIds.includes(meId()) && toggleReaction(post.id, '❤️')} onSingle={() => setZoom(true)} accessibilityLabel="사진 (한 번 누르면 크게 보기, 두 번 누르면 좋아요)">
-          <Photo uri={post.photo} radius={14} />
-        </DoubleTap>
-        {dayPostIds.length > 1 && (
-          <View style={st.dots} pointerEvents="none">
-            <StretchDots key={post.id} count={dayPostIds.length} index={idx} from={from !== undefined ? Number(from) : undefined} />
+      <Polaroid
+        photo={
+          <View {...swipe.panHandlers}>
+            <DoubleTap onDouble={() => !post.reactions.find((r) => r.emoji === '❤️')?.userIds.includes(meId()) && toggleReaction(post.id, '❤️')} onSingle={() => setZoom(true)} accessibilityLabel="사진 (한 번 누르면 크게 보기, 두 번 누르면 좋아요)">
+              <Photo uri={post.photo} radius={0} />
+            </DoubleTap>
+            {dayPostIds.length > 1 && (
+              <View style={st.dots} pointerEvents="none">
+                <StretchDots key={post.id} count={dayPostIds.length} index={idx} from={from !== undefined ? Number(from) : undefined} />
+              </View>
+            )}
+            {prev && (
+              <Pressable onPress={() => router.replace(`/post/${prev}?from=${idx}`)} accessibilityRole="button" accessibilityLabel="이전 사진" style={[st.side, { left: 0 }]}>
+                <View style={st.sideBtn}>
+                  <Ionicons name="chevron-back" size={18} color="#fff" />
+                </View>
+              </Pressable>
+            )}
+            {next && (
+              <Pressable onPress={() => router.replace(`/post/${next}?from=${idx}`)} accessibilityRole="button" accessibilityLabel="다음 사진" style={[st.side, { right: 0, alignItems: 'flex-end' }]}>
+                <View style={st.sideBtn}>
+                  <Ionicons name="chevron-forward" size={18} color="#fff" />
+                </View>
+              </Pressable>
+            )}
           </View>
-        )}
-        {prev && (
-          <Pressable onPress={() => router.replace(`/post/${prev}?from=${idx}`)} accessibilityRole="button" accessibilityLabel="이전 사진" style={[st.side, { left: 0 }]}>
-            <View style={st.sideBtn}>
-              <Ionicons name="chevron-back" size={18} color="#fff" />
-            </View>
-          </Pressable>
-        )}
-        {next && (
-          <Pressable onPress={() => router.replace(`/post/${next}?from=${idx}`)} accessibilityRole="button" accessibilityLabel="다음 사진" style={[st.side, { right: 0, alignItems: 'flex-end' }]}>
-            <View style={st.sideBtn}>
-              <Ionicons name="chevron-forward" size={18} color="#fff" />
-            </View>
-          </Pressable>
-        )}
-      </View>
+        }
+        caption={editing === undefined ? <PolaroidLine lines={3}>{post.message}</PolaroidLine> : null}
+      />
 
       {editing !== undefined ? (
         <View style={{ gap: 8 }}>
@@ -258,9 +264,7 @@ export default function PostDetail() {
             </Text>
           </View>
         </View>
-      ) : (
-        !!post.message && <Text style={st.message}>{post.message}</Text>
-      )}
+      ) : null}
 
       {/* 반응 */}
       <View style={{ gap: 10 }}>
@@ -351,7 +355,6 @@ const st = StyleSheet.create({
   dots: { position: 'absolute', top: 10, alignSelf: 'center', paddingHorizontal: 8, paddingVertical: 6, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.32)' },
   side: { position: 'absolute', top: 0, bottom: 0, width: '30%', justifyContent: 'center', paddingHorizontal: 8 },
   sideBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
-  message: { color: theme.text, fontSize: 16, lineHeight: 23 },
   editBox: { borderRadius: 14, backgroundColor: theme.fill, paddingHorizontal: 14, height: 46, justifyContent: 'center' },
   editInput: { color: theme.text, fontSize: 16, paddingVertical: 0, height: 44 },
   editRow: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 18 },

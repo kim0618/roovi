@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { getRoom, markRoomSeen, meId, now, storyPickOf, useQuery, useUploadLock, type RoomDay, type RoomDetail } from '@/data/api';
 import type { Post } from '@/data/types';
 import { DAY, dayNumber, dayStartOf, dayTitle, formatExpiry, isLastDay, weekdayOf } from '@/lib/day';
-import { Avatar, BackBtn, Collage, ErrorBox, HAND_FONT, Skeleton, T, theme } from '@/ui/kit';
+import { Avatar, BackBtn, Collage, ErrorBox, HAND_FONT, POLA_PHOTO_H, Skeleton, T, theme } from '@/ui/kit';
 import { PostCard } from '@/ui/PostCard';
 import { openUploadSheet } from '@/lib/startUpload';
 import { Sand } from '@/ui/motion';
@@ -316,6 +316,6 @@ const st = StyleSheet.create({
   dayHead: { paddingHorizontal: 16, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
   emptyToday: { flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: 16, marginTop: 12, marginBottom: 4, alignSelf: 'flex-start' },
   emptyPola: { width: 64, padding: 5, paddingBottom: 14, borderRadius: 3, borderWidth: 1.5, borderColor: theme.line, borderStyle: 'dashed', transform: [{ rotate: '-3deg' }] },
-  emptyPhoto: { aspectRatio: 1, borderRadius: 2, backgroundColor: theme.fill, alignItems: 'center', justifyContent: 'center' },
+  emptyPhoto: { aspectRatio: 1 / POLA_PHOTO_H, borderRadius: 2, backgroundColor: theme.fill, alignItems: 'center', justifyContent: 'center' },
   story: { marginHorizontal: 16, marginTop: 10, padding: 12, paddingBottom: 0, borderRadius: 14, backgroundColor: theme.fill, gap: 10 },
 });
