@@ -77,10 +77,13 @@ function newLabel(r: RoomSummary) {
 
 function RoomCard({ r }: { r: RoomSummary }) {
   const locked = !!useUploadLock();
-  // 가장 최근 한 장이 표지: 글만 올린 것이면 글 카드(12/24)
+  // 표지(12/24 사용자 "대표사진이 있으면 대표사진, 없으면 최근사진, 그것도 없으면 텍스트"):
+  // 대표 사진 → 최근 7일 중 가장 최근 사진 → 가장 최근 글 카드. 셋 다 없는 룸(막 만든 룸·7일 동안 아무것도 없는 룸)은 아래 작은 빈 카드
   const first = r.recent[0];
-  const cover = first?.photo;
-  const coverText = first?.text;
+  const latestPhoto = r.recent.find((x) => x.text === undefined && !!x.photo)?.photo;
+  const cover = r.room.cover || latestPhoto || undefined;
+  const coverText = !cover ? first?.text : undefined;
+  const coverPaper = first?.paper;
   const isNew = now() - r.room.createdAt < 24 * 3600 * 1000;
   const members = r.isPersonal ? '개인' : `${r.memberCount}명`;
   // 글 카드는 줄바꿈이 있을 수 있어 한 줄로 펴서 보여 준다
@@ -91,12 +94,10 @@ function RoomCard({ r }: { r: RoomSummary }) {
   if (!cover && coverText === undefined) {
     return (
       <View style={st.emptyCard}>
-        {/* 12/22 대표 사진이 있으면 사진 없는 룸도 얼굴이 보이게 */}
-        {!!r.room.cover && (
-          <Pressable onPress={open} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <Image source={{ uri: r.room.cover }} style={st.emptyCover} contentFit="cover" transition={150} />
-          </Pressable>
-        )}
+        {/* 대표 사진도 올린 것도 없는 룸(막 만든 룸 등): 룸 설정의 표지와 같은 색 칸 + 첫 글자로 얼굴을 만든다(12/24) */}
+        <Pressable onPress={open} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[st.emptyCover, { backgroundColor: r.room.coverColor }]}>
+          <Text style={st.emptyInitial}>{Array.from(r.room.name)[0] ?? ''}</Text>
+        </Pressable>
         <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={r.room.name} style={({ pressed }) => [{ flex: 1, gap: 3 }, pressed && { opacity: 0.6 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
             <T bold numberOfLines={1} style={{ fontSize: 18, flexShrink: 1 }}>
@@ -111,11 +112,9 @@ function RoomCard({ r }: { r: RoomSummary }) {
               </T>
             )}
           </View>
-          {!isNew && (
-            <T small sub>
-              최근 7일 사진이 없어요
-            </T>
-          )}
+          <T small sub>
+            {isNew ? '첫 사진이나 글을 올려 보세요' : '최근 7일 동안 올라온 게 없어요'}
+          </T>
         </Pressable>
         <Pressable
           onPress={() => openUploadSheet({ roomId: r.room.id, roomName: r.room.name })}
@@ -134,7 +133,7 @@ function RoomCard({ r }: { r: RoomSummary }) {
   const expiring = week[0].count;
   return (
     <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={r.room.name} style={({ pressed }) => [st.card, pressed && { opacity: 0.85 }]}>
-      {coverText !== undefined ? <TextShot text={coverText} paper={first?.paper} style={{ paddingTop: 64, paddingBottom: 96 }} scale={0.85} lines={2} /> : <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />}
+      {coverText !== undefined ? <TextShot text={coverText} paper={coverPaper} style={{ paddingTop: 56, paddingBottom: 100 }} scale={0.95} lines={3} /> : <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />}
       <LinearGradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)']} style={st.topShade} />
       <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.88)']} locations={[0, 0.45, 1]} style={st.bottomShade} />
 
@@ -167,11 +166,10 @@ function RoomCard({ r }: { r: RoomSummary }) {
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           {!r.isPersonal && <Faces members={r.members} />}
-          {last && (
-            <Text numberOfLines={1} style={[st.last, { flex: 1 }]}>
-              {last}
-            </Text>
-          )}
+          {/* 대표 사진만 있고 7일 동안 올라온 게 없으면 그 사실을 같은 자리에 */}
+          <Text numberOfLines={1} style={[st.last, { flex: 1 }]}>
+            {last ?? (isNew ? '첫 사진이나 글을 올려 보세요' : '최근 7일 동안 올라온 게 없어요')}
+          </Text>
         </View>
       </View>
     </Pressable>
@@ -209,7 +207,8 @@ const st = StyleSheet.create({
   // 시각은 줄지도 꺾이지도 않게(긴 룸 이름이면 "1시간 / 전"으로 갈라졌음, 12/23): 줄어드는 쪽은 룸 이름
   meta: { color: 'rgba(255,255,255,0.72)', fontSize: 13, flexShrink: 0 },
   last: { color: 'rgba(255,255,255,0.88)', fontSize: 14 },
-  emptyCover: { width: 48, height: 48, borderRadius: 12 },
+  emptyCover: { width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  emptyInitial: { color: '#3B2F27', fontSize: 20, fontWeight: '800' },
   emptyCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: theme.line },
   addBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: theme.fill, alignItems: 'center', justifyContent: 'center' },
 });
