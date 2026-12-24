@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { getRoom, markRoomSeen, meId, now, storyPickOf, useQuery, useUploadLock, type RoomDay, type RoomDetail } from '@/data/api';
 import type { Post } from '@/data/types';
 import { DAY, dayNumber, dayStartOf, dayTitle, formatExpiry, isLastDay, weekdayOf } from '@/lib/day';
-import { Avatar, BackBtn, Collage, ErrorBox, HAND_FONT, POLA_PHOTO_H, Skeleton, T, theme } from '@/ui/kit';
+import { Avatar, BackBtn, Collage, ErrorBox, HAND_FONT, POLA_PHOTO_H, shotOf, Skeleton, T, theme } from '@/ui/kit';
 import { PostCard } from '@/ui/PostCard';
 import { openUploadSheet } from '@/lib/startUpload';
 import { Sand } from '@/ui/motion';
@@ -291,7 +291,7 @@ function StoryCard({ roomId, day, isPersonal }: { roomId: string; day: RoomDay; 
   return (
     <View style={st.story}>
       <Pressable onPress={() => pushOnce(`/room/${roomId}/story/${day.date}`)} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-        <Collage photos={picks.map((p) => p.photo)} radius={10} style={{ width: 56, height: 70 }} />
+        <Collage photos={picks.map(shotOf)} radius={10} style={{ width: 56, height: 70 }} />
         <View style={{ flex: 1 }}>
           <T bold>{isPersonal ? '이날의 STORY' : `이날의 STORY · ${byAuthor.size}명`}</T>
         </View>

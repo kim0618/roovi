@@ -42,6 +42,8 @@ export type Post = {
   reported?: boolean;
   /** 올린 사람이 그날 STORY 사진으로 고른 것 (12/22) */
   storyPick?: boolean;
+  /** 사진 없이 글만 올린 것(12/24). photo는 빈 값, 글은 message */
+  textOnly?: boolean;
 };
 
 export type Invite = {

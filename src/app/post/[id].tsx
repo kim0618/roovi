@@ -5,7 +5,7 @@ import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } 
 
 import { addComment, blockUser, deleteComment, deletePost, editPost, getPost, meId, now, setStoryPost, toggleReaction, useQuery, userById } from '@/data/api';
 import { formatAgo, formatTime, recordDateOf, shortLabel, weekdayOf } from '@/lib/day';
-import { Avatar, confirmAsk, ErrorBox, goBack, notify, Photo, Polaroid, PolaroidLine, Screen, Skeleton, theme } from '@/ui/kit';
+import { Avatar, confirmAsk, ErrorBox, goBack, notify, Photo, Polaroid, PolaroidLine, Screen, Skeleton, TEXT_SHOT_BG, TextShot, TextShotInput, theme } from '@/ui/kit';
 import { Burst, DoubleTap, StretchDots } from '@/ui/motion';
 import { PhotoViewer } from '@/ui/PhotoViewer';
 import { useBackToClose } from '@/lib/backClose';
@@ -82,15 +82,37 @@ export default function PostDetail() {
     setText('');
   };
 
+  const saveEdit = async () => {
+    if (saving || editing === undefined) return;
+    if (editing.trim() === post.message) return setEditing(undefined);
+    setSaving(true);
+    try {
+      await editPost(post.id, editing);
+      setEditing(undefined);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '고치지 못했어요');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <Screen
       title={`${room.name} · ${shortLabel(date)} ${weekdayOf(date)}`}
+      // 고치는 중에는 자판이 아래 취소·저장을 가리므로(12/24 에뮬레이터) 위 막대 오른쪽에 저장, 댓글 칸은 숨김
       right={
+        editing !== undefined ? (
+          <Text onPress={saveEdit} accessibilityRole="button" style={[st.editSave, saving && { opacity: 0.5 }]}>
+            {saving ? '저장 중…' : '저장'}
+          </Text>
+        ) : (
         <Pressable onPress={() => (menu ? dismissMenu() : setMenu(true))} hitSlop={10} accessibilityRole="button" accessibilityLabel="더 보기">
           <Ionicons name="ellipsis-horizontal" size={22} color={theme.text} />
         </Pressable>
+        )
       }
       footer={
+        editing !== undefined ? undefined : (
         <View style={st.inputRow}>
           <TextInput
             value={text}
@@ -116,13 +138,14 @@ export default function PostDetail() {
             <Ionicons name="arrow-up" size={18} color="#fff" />
           </Pressable>
         </View>
+        )
       }
       overlay={
         menu && (
           <>
             <Pressable style={StyleSheet.absoluteFill} onPress={() => dismissMenu()} accessibilityLabel="메뉴 닫기" />
             <View style={st.menu}>
-              <MenuItem close={dismissMenu} label="이 사진 저장" icon="download-outline" onPress={async () => tellSaved(await savePhoto(post.photo, fileName('roovi', room.name, date, userById(post.authorId).name)), '사진을 저장했어요')} />
+              {!post.textOnly && <MenuItem close={dismissMenu} label="이 사진 저장" icon="download-outline" onPress={async () => tellSaved(await savePhoto(post.photo, fileName('roovi', room.name, date, userById(post.authorId).name)), '사진을 저장했어요')} />}
               {mine ? (
                 <>
                 {authorDayCount > 1 && !inStory && (
@@ -133,7 +156,7 @@ export default function PostDetail() {
                     onPress={async () => {
                       try {
                         await setStoryPost(post.id);
-                        notify('이 사진이 STORY에 들어가요');
+                        notify(post.textOnly ? '이 글이 STORY에 들어가요' : '이 사진이 STORY에 들어가요');
                       } catch (e) {
                         notify(e instanceof Error ? e.message : '바꾸지 못했어요');
                       }
@@ -147,7 +170,7 @@ export default function PostDetail() {
                   icon="trash-outline"
                   danger
                   onPress={() =>
-                    confirmAsk('사진을 삭제할까요?', '룸에서 더 이상 보이지 않아요. 이미 저장한 멤버의 기기에는 남을 수 있어요.', async () => {
+                    confirmAsk(post.textOnly ? '글을 삭제할까요?' : '사진을 삭제할까요?', '룸에서 더 이상 보이지 않아요. 이미 저장한 멤버의 기기에는 남을 수 있어요.', async () => {
                       await deletePost(post.id);
                       goBack(`/room/${room.id}`);
                     }, '삭제')
@@ -197,10 +220,15 @@ export default function PostDetail() {
       {/* 사진: 위 점 = 그날 몇 번째, 양옆 누르거나 옆으로 밀면 이전·다음, 두 번 톡 = 좋아요 */}
       <Polaroid
         photo={
-          <View {...swipe.panHandlers}>
-            <DoubleTap onDouble={() => !post.reactions.find((r) => r.emoji === '❤️')?.userIds.includes(meId()) && toggleReaction(post.id, '❤️')} onSingle={() => setZoom(true)} accessibilityLabel="사진 (한 번 누르면 크게 보기, 두 번 누르면 좋아요)">
-              <Photo uri={post.photo} radius={0} />
+          <View {...swipe.panHandlers} style={post.textOnly ? StyleSheet.absoluteFill : undefined}>
+            {/* 글 카드 수정은 카드 안에서 바로(올리기 화면과 같은 칸) */}
+            {post.textOnly && editing !== undefined ? (
+              <TextShotInput value={editing} onChange={setEditing} label="글 수정" placeholder="글을 적어 주세요" />
+            ) : (
+            <DoubleTap style={post.textOnly ? StyleSheet.absoluteFill : undefined} onDouble={() => !post.reactions.find((r) => r.emoji === '❤️')?.userIds.includes(meId()) && toggleReaction(post.id, '❤️')} onSingle={() => !post.textOnly && setZoom(true)} accessibilityLabel={post.textOnly ? '글 (두 번 누르면 좋아요)' : '사진 (한 번 누르면 크게 보기, 두 번 누르면 좋아요)'}>
+              {post.textOnly ? <TextShot text={post.message} /> : <Photo uri={post.photo} radius={0} />}
             </DoubleTap>
+            )}
             {dayPostIds.length > 1 && (
               <View style={st.dots} pointerEvents="none">
                 <StretchDots key={post.id} count={dayPostIds.length} index={idx} from={from !== undefined ? Number(from) : undefined} />
@@ -222,11 +250,13 @@ export default function PostDetail() {
             )}
           </View>
         }
-        caption={editing === undefined ? <PolaroidLine lines={3}>{post.message}</PolaroidLine> : null}
+        photoBg={post.textOnly ? TEXT_SHOT_BG : undefined}
+        caption={editing === undefined ? <PolaroidLine lines={3}>{post.textOnly ? ' ' : post.message}</PolaroidLine> : null}
       />
 
       {editing !== undefined ? (
         <View style={{ gap: 8 }}>
+          {!post.textOnly && (
           <View style={st.editBox}>
             <TextInput
               value={editing}
@@ -239,25 +269,14 @@ export default function PostDetail() {
               style={[st.editInput, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
             />
           </View>
+          )}
           <View style={st.editRow}>
             {editing.length >= 64 && <Text style={st.cTime}>{editing.length}/80</Text>}
             <Text onPress={() => setEditing(undefined)} accessibilityRole="button" style={st.editCancel}>
               취소
             </Text>
             <Text
-              onPress={async () => {
-                if (saving) return;
-                if (editing.trim() === post.message) return setEditing(undefined);
-                setSaving(true);
-                try {
-                  await editPost(post.id, editing);
-                  setEditing(undefined);
-                } catch (e) {
-                  notify(e instanceof Error ? e.message : '고치지 못했어요');
-                } finally {
-                  setSaving(false);
-                }
-              }}
+              onPress={saveEdit}
               accessibilityRole="button"
               style={[st.editSave, saving && { opacity: 0.5 }]}>
               {saving ? '저장하는 중…' : '저장'}

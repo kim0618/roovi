@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { shortLabel, weekdayOf } from '@/lib/day';
-import { INK, PAPER, POLA_PHOTO_H, Wordmark } from '@/ui/kit';
+import { INK, PAPER, POLA_PHOTO_H, TextShot, Wordmark } from '@/ui/kit';
 
 /**
  * STORY 이미지 (12/14 확정 방향, 근거 docs/08-sns-research.md)
@@ -17,7 +17,8 @@ import { INK, PAPER, POLA_PHOTO_H, Wordmark } from '@/ui/kit';
  * - 9:16은 인스타 스토리에서 위(계정 표시)·아래(답장 칸)가 가려지므로 비워 둔다
  * - 배치: 1명 크게 / 2~6명 2열(2×2, 2×3) / 7~10명 3열, 줄은 가운데 정렬. 3줄 이상이면 줄끼리 살짝 겹치고 좌우로 어긋나게 쌓아 크기를 지킨다
  */
-export type StoryCanvasEntry = { id: string; name: string; photo: string };
+/** text: 글만 올린 사람(12/24), 사진 칸에 글 카드 */
+export type StoryCanvasEntry = { id: string; name: string; photo: string; text?: string };
 
 const HAND = 'NanumPenScript';
 // 사진마다 기울기 (같은 STORY는 늘 같은 모양이 나오게 고정 값)
@@ -60,7 +61,7 @@ export function StoryCanvas({ entries, roomName, date, ratio = 9 / 16, preview =
   const card = fit(Math.max(0, w));
   const [loaded, setLoaded] = useState(0);
   const told = useRef(false);
-  const ready = fontsLoaded && card.w > 0 && loaded >= n;
+  const ready = fontsLoaded && card.w > 0 && loaded >= entries.filter((e) => !e.text).length;
   useEffect(() => {
     if (!ready || !onReady || told.current) return;
     told.current = true;
@@ -97,7 +98,13 @@ export function StoryCanvas({ entries, roomName, date, ratio = 9 / 16, preview =
                 const i = r * cols + c;
                 return (
                   <View key={e.id} style={[st.polaroid, { width: card.w, padding: card.pad, paddingBottom: 0, shadowRadius: 8 * k, transform: [{ rotate: `${TILT[i % TILT.length]}deg` }] }]}>
-                    <Image source={{ uri: e.photo }} style={{ width: card.w - card.pad * 2, aspectRatio: 1 / PHOTO_H }} contentFit="cover" onLoad={() => setLoaded((v) => v + 1)} onError={() => setLoaded((v) => v + 1)} />
+                    {e.text ? (
+                      <View style={{ width: card.w - card.pad * 2, aspectRatio: 1 / PHOTO_H, overflow: 'hidden' }}>
+                        <TextShot text={e.text} scale={(card.w - card.pad * 2) / 240} />
+                      </View>
+                    ) : (
+                      <Image source={{ uri: e.photo }} style={{ width: card.w - card.pad * 2, aspectRatio: 1 / PHOTO_H }} contentFit="cover" onLoad={() => setLoaded((v) => v + 1)} onError={() => setLoaded((v) => v + 1)} />
+                    )}
                     <View style={{ height: card.bottom, justifyContent: 'center' }}>
                       <Text numberOfLines={1} style={{ fontFamily: hand, color: INK, fontSize: Math.max(15 * k, Math.min(26 * k, card.w * 0.15)) }}>
                         {e.name}

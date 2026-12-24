@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getStory, markStorySaved, meId, useQuery } from '@/data/api';
 import { formatTime, shortLabel, weekdayOf } from '@/lib/day';
-import { ErrorBox, goBack, Loading, Screen, theme } from '@/ui/kit';
+import { ErrorBox, goBack, Loading, notify, Screen, TextShot, theme } from '@/ui/kit';
 import { StoryCanvas } from '@/ui/StoryCanvas';
 import { fileName, savePhoto, saveStoryImage, saveZip, tellSaved } from '@/lib/save';
 
@@ -71,7 +71,14 @@ export default function Story() {
         {...swipe.panHandlers}>
         {/* 내용은 누르기를 받지 않고, 위에 얹은 왼쪽 30%·오른쪽 70% 영역이 이전·다음을 맡는다 */}
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          {member ? (
+          {member?.pick.textOnly ? (
+              // 글만 올린 사람 장: 검은 바탕 가운데 글 카드(사진 장과 같은 크기 느낌으로 4:5)
+              <View style={st.center}>
+                <View style={{ width: Math.min(size.w * 0.82, (size.h - 260) * 0.8), aspectRatio: 0.8, borderRadius: 4, overflow: 'hidden' }}>
+                  <TextShot text={member.pick.message} />
+                </View>
+              </View>
+            ) : member ? (
               <>
                 {/* 사진 비율이 화면과 달라도 자르지 않는다: 뒤에 같은 사진을 흐리게 깔고 앞에 사진 전체 */}
                 <Image source={{ uri: member.pick.photo }} contentFit="cover" blurRadius={Platform.OS === 'web' ? 0 : 30} style={[StyleSheet.absoluteFill, { opacity: 0.45 }, Platform.OS === 'web' ? ({ filter: 'blur(28px)' } as object) : null]} />
@@ -82,7 +89,7 @@ export default function Story() {
                 // 모음 장은 위 머리줄(약 80)과 아래 설명·버튼(약 130) 사이에 들어가게: 저장 이미지의 룸 이름·roovi가 가리지 않도록
                 <View style={[st.center, { paddingTop: 80, paddingBottom: 130 }]}>
                   <View style={{ width: Math.min(size.w - 24, (size.h - 80 - 130) * (9 / 16)) }}>
-                    <StoryCanvas entries={s.entries.map((e) => ({ id: e.user.id, name: nameOf(e.user.id, e.user.name), photo: e.pick.photo }))} roomName={s.room.name} date={date} preview />
+                    <StoryCanvas entries={s.entries.map((e) => ({ id: e.user.id, name: nameOf(e.user.id, e.user.name), photo: e.pick.photo, ...(e.pick.textOnly ? { text: e.pick.message } : {}) }))} roomName={s.room.name} date={date} preview />
                   </View>
                 </View>
               )
@@ -122,7 +129,8 @@ export default function Story() {
       </SafeAreaView>
 
       {/* 아래: 지금 장 설명 + 저장 */}
-      <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.75)']} style={st.bottomShade} pointerEvents="none" />
+      {/* 아래 그늘은 사진 위 글씨용. 글 카드 장은 바탕이 검어서 필요 없고 종이를 더럽힌다 */}
+      {!member?.pick.textOnly && <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.75)']} style={st.bottomShade} pointerEvents="none" />}
       <SafeAreaView edges={['bottom']} style={st.bottom} pointerEvents="box-none">
         <View style={{ gap: 4 }} pointerEvents="none">
           {member ? (
@@ -130,26 +138,32 @@ export default function Story() {
               <Text style={st.who}>
                 {nameOf(member.user.id, member.user.name)} <Text style={st.whoTime}>{formatTime(member.pick.createdAt)}</Text>
               </Text>
-              {!!member.pick.message && <Text style={st.msg}>{member.pick.message}</Text>}
+              {!!member.pick.message && !member.pick.textOnly && <Text style={st.msg}>{member.pick.message}</Text>}
             </>
           ) : null}
         </View>
 
         <View style={{ flexDirection: 'row', gap: 8 }}>
+          {/* 그날 글만 있으면 묶을 사진이 없어 숨김 */}
+          {s.entries.some((e) => e.choices.some((p) => !p.textOnly)) && (
           <Pressable
             onPress={async () => {
-              const files = s.entries.flatMap((e) => e.choices.map((p, i) => ({ url: p.photo, name: fileName('roovi', s.room.name, date, e.user.name, String(i + 1)) })));
+              // 글만 올린 것은 파일이 없어 빼고 사진만 묶는다(12/24)
+              const files = s.entries.flatMap((e) => e.choices.filter((p) => !p.textOnly).map((p, i) => ({ url: p.photo, name: fileName('roovi', s.room.name, date, e.user.name, String(i + 1)) })));
+              if (!files.length) return notify('저장할 사진이 없어요');
               tellSaved(await saveZip(files, fileName('roovi', s.room.name, date)), `사진 ${files.length}장을 저장했어요`);
             }} accessibilityRole="button" style={[st.btn, st.btnGhost]}>
             <Text style={st.btnText}>하루치 전체 저장</Text>
           </Pressable>
+          )}
+          {!member?.pick.textOnly && (
           <Pressable
             onPress={async () => {
               const ok = member
                 ? await savePhoto(member.pick.photo, fileName('roovi', s.room.name, date, member.user.name))
                 : await saveStoryImage(
                     // 12/22 밖으로 나가는 이미지·파일 이름에는 "나" 대신 실제 이름(친구에게 보내도 누군지 알게). 앱 화면은 "나" 그대로
-                    s.entries.map((e) => ({ id: e.user.id, name: e.user.name, photo: e.pick.photo })),
+                    s.entries.map((e) => ({ id: e.user.id, name: e.user.name, photo: e.pick.photo, ...(e.pick.textOnly ? { text: e.pick.message } : {}) })),
                     s.room.name,
                     date,
                     fileName('roovi', s.room.name, date, 'STORY'),
@@ -160,6 +174,7 @@ export default function Story() {
             style={[st.btn, { backgroundColor: theme.primary }]}>
             <Text style={st.btnText}>{member ? '이 사진 저장' : 'STORY 저장'}</Text>
           </Pressable>
+          )}
         </View>
       </SafeAreaView>
     </View>

@@ -9,7 +9,7 @@ import { shortLabel, weekdayOf } from "@/lib/day";
 import { closeSheet, showSheet } from "@/lib/overlay";
 import { saveToLibrary } from "@/lib/saveNative";
 import { captureStory } from "@/lib/storyShot";
-import { INK, notify, PAPER, POLA_PHOTO_H as PHOTO_H, theme, WORDMARK_FONT } from "@/ui/kit";
+import { INK, notify, PAPER, POLA_PHOTO_H as PHOTO_H, TEXT_SHOT_BG, theme, WORDMARK_FONT } from "@/ui/kit";
 
 /** saved: 내려받음(앱은 사진첩에 넣음), shared: 공유 창에서 골랐음, cancel: 공유 창을 닫음, denied: 앱에서 사진 권한을 안 줌, fail: 실패 */
 export type SaveResult = "saved" | "shared" | "cancel" | "denied" | "fail";
@@ -22,7 +22,8 @@ export function tellSaved(r: SaveResult, savedMessage: string) {
   return r === "saved" || r === "shared";
 }
 
-export type StoryImageEntry = { id: string; name: string; photo: string };
+/** text: 글만 올린 사람(12/24), 사진 칸에 손글씨로 그린다 */
+export type StoryImageEntry = { id: string; name: string; photo: string; text?: string };
 
 const web = Platform.OS === "web" && typeof document !== "undefined";
 const app = Platform.OS !== "web";
@@ -317,7 +318,7 @@ export async function saveStoryImage(
       document.fonts.load(`40px "${HAND}"`),
       document.fonts.load(`40px "${WORDMARK_FONT}"`),
     ]);
-    const imgs = await Promise.all(entries.map((e) => loadImage(e.photo)));
+    const imgs = await Promise.all(entries.map((e) => (e.text ? null : loadImage(e.photo))));
     const cv = document.createElement("canvas");
     cv.width = W;
     cv.height = H;
@@ -402,6 +403,23 @@ export async function saveStoryImage(
         const side = card.w - card.pad * 2;
         const photoH = side * PHOTO_H;
         const img = imgs[i];
+        if (!img) {
+          // 글 카드: 화면의 TextShot과 같은 종이색·크기 규칙(칸 폭 240 기준), 가운데 맞춤
+          g.fillStyle = TEXT_SHOT_BG;
+          g.fillRect(card.pad, card.pad, side, photoH);
+          const text = e.text ?? "";
+          const n = Array.from(text).length;
+          const size = (n <= 12 ? 40 : n <= 30 ? 32 : n <= 55 ? 27 : 23) * (side / 240);
+          g.fillStyle = INK;
+          g.font = `${size}px "${HAND}"`;
+          g.textAlign = "center";
+          g.textBaseline = "middle";
+          const lines = wrap(g, text, side - 44 * (side / 240));
+          const lh = size * 1.3;
+          const top = card.pad + photoH / 2 - ((lines.length - 1) * lh) / 2;
+          lines.forEach((l, j) => g.fillText(l, card.pad + side / 2, top + j * lh));
+          g.textAlign = "left";
+        } else {
         // 4:5로 가운데를 잘라 넣는다(화면의 contentFit cover와 같게)
         const sw = Math.min(img.width, img.height / PHOTO_H);
         const sh = sw * PHOTO_H;
@@ -416,6 +434,7 @@ export async function saveStoryImage(
           side,
           photoH,
         );
+        }
         g.fillStyle = INK;
         g.font = `${nameSize}px "${HAND}"`;
         g.textBaseline = "middle";
@@ -476,6 +495,29 @@ export async function saveStoryImage(
   } catch {
     return "fail";
   }
+}
+
+/** 칸 폭에 맞춰 줄을 나눈다: 띄어쓰기에서 먼저, 한 낱말이 칸보다 길면 글자 단위로 */
+function wrap(g: CanvasRenderingContext2D, text: string, max: number) {
+  const out: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    const next = line ? `${line} ${word}` : word;
+    if (g.measureText(next).width <= max) {
+      line = next;
+      continue;
+    }
+    if (line) out.push(line);
+    line = "";
+    for (const ch of Array.from(word)) {
+      if (g.measureText(line + ch).width > max && line) {
+        out.push(line);
+        line = ch;
+      } else line += ch;
+    }
+  }
+  if (line) out.push(line);
+  return out;
 }
 
 /** 칸보다 길면 끝을 …로 줄인다 */

@@ -15,6 +15,8 @@ type Row = PushSub & {
   record_date: string | null;
   emoji: string | null;
   comment: string | null;
+  /** 글만 올린 게시물이면 false(12/24) */
+  has_photo: boolean | null;
 };
 export type PushMessage = { title: string; body: string; url: string; tag: string };
 
@@ -26,12 +28,19 @@ export function messageOf(group: Row[]): PushMessage {
   const who = actors.length > 1 ? `${actor}님 외 ${actors.length - 1}명이` : `${actor}님이`;
   const tag = `${n.kind}-${n.room_id}`;
   const room = `/room/${n.room_id}`;
+  // 글만 올린 게시물은 "글", 섞이면 "사진·글"(12/24)
+  const texts = group.filter((g) => g.has_photo === false).length;
+  const thing = texts === 0 ? '사진' : texts === group.length ? '글' : '사진·글';
   if (n.kind === 'new_post') {
-    const body = group.length > 1 ? `${who} 사진 ${group.length}장을 올렸어요` : `${who} 사진을 올렸어요`;
+    const body =
+      thing === '글'
+        ? group.length > 1 ? `${who} 글 ${group.length}개를 남겼어요` : `${who} 글을 남겼어요`
+        : group.length > 1 ? `${who} ${thing} ${group.length}${thing === '사진' ? '장' : '개'}을 올렸어요` : `${who} 사진을 올렸어요`;
     return { title: n.room_name, body, url: group.length > 1 || !n.post_id ? room : `/post/${n.post_id}`, tag };
   }
   if (n.kind === 'reaction') {
-    const body = group.length > 1 ? `${who} 내 사진에 반응을 남겼어요` : n.emoji ? `${who} 내 사진에 ${n.emoji}를 남겼어요` : `${who} 내 사진에 반응을 남겼어요`;
+    const mine = thing === '글' ? '내 글에' : '내 사진에';
+    const body = group.length > 1 ? `${who} ${mine} 반응을 남겼어요` : n.emoji ? `${who} ${mine} ${n.emoji}를 남겼어요` : `${who} ${mine} 반응을 남겼어요`;
     return { title: n.room_name, body, url: n.post_id ? `/post/${n.post_id}` : room, tag };
   }
   if (n.kind === 'comment') {

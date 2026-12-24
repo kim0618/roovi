@@ -19,7 +19,8 @@ import { pushOnce } from '@/lib/nav';
  */
 /** 누른 버튼의 화면(창) 기준 위치: 메뉴를 그 바로 아래 오른쪽 끝 맞춤, align 'beside'면 그 칸 오른쪽 옆에 위 끝 맞춤(자리가 모자라면 아래 왼쪽), 'center'면 바로 아래 가운데 */
 export type AnchorRect = { x: number; y: number; w: number; h: number; align?: 'beside' | 'center' };
-type Sheet = { open: boolean; title?: string; roomName?: string; anchor?: 'top' | 'avatar' | AnchorRect; onPick?: (uri: string) => void; onRemove?: () => void };
+/** onText: 새로 올릴 때만 "글만 쓰기" 줄(12/24). 사진 바꾸기·프로필·대표 사진 메뉴에는 없다 */
+type Sheet = { open: boolean; title?: string; roomName?: string; anchor?: 'top' | 'avatar' | AnchorRect; onPick?: (uri: string) => void; onRemove?: () => void; onText?: () => void };
 const sheet: { now: Sheet } = { now: { open: false } };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
@@ -82,7 +83,8 @@ export function openUploadSheet(opts: { roomId?: string; roomName?: string; titl
   const onPick = opts.onPick ?? ((uri: string) => openUpload(uri, opts.roomId));
   // 웹: 누른 칸에 브라우저 포커스 테두리(흰 줄)가 메뉴 옆으로 남지 않게 포커스를 뗀다(메뉴가 대신 앞에 뜸)
   if (Platform.OS === 'web' && typeof document !== 'undefined') (document.activeElement as HTMLElement | null)?.blur?.();
-  sheet.now = { open: true, title: opts.title ?? '사진 올리기', roomName: opts.roomName, anchor: opts.anchor, onPick };
+  const onText = opts.onPick ? undefined : () => pushOnce(`/upload?text=1${opts.roomId ? `&room=${opts.roomId}` : ''}`);
+  sheet.now = { open: true, title: opts.title ?? '사진 올리기', roomName: opts.roomName, anchor: opts.anchor, onPick, onText };
   emit();
 }
 

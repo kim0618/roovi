@@ -80,6 +80,7 @@ const MESSAGES: Record<string, string> = {
   already_reported: '이미 신고한 사진이에요',
   own_post: '내 사진은 신고할 수 없어요.',
   message_too_long: '한 줄은 80자까지 쓸 수 있어요.',
+  message_required: '글을 적어 주세요.',
   reservation_expired: '올리는 데 시간이 너무 걸렸어요. 다시 올려 주세요.',
   bad_size: '사진이 너무 커요.',
   bad_type: 'JPEG·WebP 사진만 올릴 수 있어요.',
@@ -373,7 +374,7 @@ async function load() {
     allRows((from, to) =>
       supabase
         .from('posts')
-        .select('id,room_id,author_id,message,created_at,record_date,expires_at,story_pick,reactions(user_id,emoji,created_at),comments(id,author_id,body,created_at)')
+        .select('id,room_id,author_id,message,created_at,record_date,expires_at,story_pick,has_photo,reactions(user_id,emoji,created_at),comments(id,author_id,body,created_at)')
         .order('created_at', { ascending: false })
         .order('id')
         .range(from, to),
@@ -396,7 +397,8 @@ async function load() {
     .filter((u) => u.v);
   const coverRooms = roomRows.map((r) => ({ id: String(r.id), v: avatarVersion(r.cover_key) })).filter((r) => r.v);
   await signPhotos(
-    postRows.map((p) => String(p.id)),
+    // 글만 올린 것은 받을 사진이 없다(12/24)
+    postRows.filter((p) => p.has_photo !== false).map((p) => String(p.id)),
     avatarUsers,
     coverRooms,
   );
@@ -424,6 +426,7 @@ async function load() {
       message: String(p.message ?? ''),
       createdAt: ms(p.created_at as string),
       storyPick: !!p.story_pick,
+      ...(p.has_photo === false ? { textOnly: true } : {}),
       reactions: [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds })),
       comments: ((p.comments as Row[]) ?? [])
         .map((c) => ({ id: String(c.id), authorId: String(c.author_id), text: String(c.body), createdAt: ms(c.created_at as string) }))
@@ -465,10 +468,11 @@ function noteOf(n: Row): AppNotification {
   const date = n.record_date ? (String(n.record_date) as RecordDate) : undefined;
   const post = remoteDb.posts.find((p) => p.id === postId);
   let text = '';
-  if (kind === 'new_post') text = `${actor}님이 ${room}에 사진을 올렸어요`;
+  if (kind === 'new_post') text = post?.textOnly ? `${actor}님이 ${room}에 글을 남겼어요` : `${actor}님이 ${room}에 사진을 올렸어요`;
   else if (kind === 'reaction') {
     const emoji = post?.reactions.find((r) => r.userIds.includes(actorId ?? ''))?.emoji;
-    text = emoji ? `${actor}님이 내 사진에 ${emoji}를 남겼어요` : `${actor}님이 내 사진에 반응을 남겼어요`;
+    const mine = post?.textOnly ? '내 글에' : '내 사진에';
+    text = emoji ? `${actor}님이 ${mine} ${emoji}를 남겼어요` : `${actor}님이 ${mine} 반응을 남겼어요`;
   } else if (kind === 'comment') {
     const last = [...(post?.comments ?? [])].reverse().find((c) => c.authorId === actorId);
     text = last ? `${actor}님이 댓글을 남겼어요: ${last.text}` : `${actor}님이 댓글을 남겼어요`;
@@ -682,6 +686,32 @@ export async function uploadPost(photo: string, roomIds: string[], message: stri
   }));
   const ids = new Set(fresh.map((p) => p.id));
   remoteDb.posts = [...fresh, ...remoteDb.posts.filter((p) => !ids.has(p.id))];
+  loadedAt = Date.now();
+}
+
+/** 글만 올리기(12/24): 사진 예약·Worker 없이 DB 함수 하나로 바로 게시. 만든 행을 받아 바로 보여 준다(uploadPost와 같은 이유) */
+export async function createTextPost(roomIds: string[], message: string) {
+  const ids = (await rpc<string[] | { create_text_post: string }[]>('create_text_post', { p_rooms: roomIds, p_message: message })) ?? [];
+  const postIds = ids.map((x) => (typeof x === 'string' ? x : x.create_text_post));
+  const made = postIds.length ? await supabase.from('posts').select('id,room_id,author_id,message,created_at').in('id', postIds) : null;
+  if (!made || made.error || !made.data?.length) {
+    invalidate();
+    return;
+  }
+  const fresh: Post[] = (made.data as Row[]).map((p) => ({
+    id: String(p.id),
+    roomId: String(p.room_id),
+    authorId: String(p.author_id),
+    photo: '',
+    textOnly: true,
+    message: String(p.message ?? ''),
+    createdAt: ms(p.created_at as string),
+    reactions: [],
+    comments: [],
+  }));
+  const set = new Set(fresh.map((p) => p.id));
+  remoteDb.posts = [...fresh, ...remoteDb.posts.filter((p) => !set.has(p.id))];
+  remoteDb.quota = { ...remoteDb.quota, used: remoteDb.quota.used + 1 };
   loadedAt = Date.now();
 }
 

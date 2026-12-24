@@ -69,7 +69,7 @@ function StoryTile({ s, urgent, wide }: { s: StoryListItem; urgent: boolean; wid
       {/* 높이 잡기: 앱(네이티브)은 줄바꿈 칸 안에서 % 너비 + aspectRatio를 높이로 바꾸지 않아 카드 높이가 0이 된다 */}
       <View style={{ width: '100%', aspectRatio: wide ? 16 / 10 : 4 / 5 }} />
       <Pressable onPress={() => pushOnce(`/room/${s.room.id}/story/${s.date}`)} accessibilityRole="button" accessibilityLabel={`${s.room.name} STORY`} style={({ pressed }) => [StyleSheet.absoluteFill, pressed && { opacity: 0.85 }]}>
-        <Collage photos={s.picks.map((p) => p.photo)} radius={0} style={StyleSheet.absoluteFill} />
+        <Collage photos={s.picks.map((p) => (p.text ? { text: p.text } : p.photo))} radius={0} style={StyleSheet.absoluteFill} />
         <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.88)']} locations={[0, 0.5, 1]} style={st.shade} />
         <View style={st.info}>
           <Text numberOfLines={1} style={st.name}>
@@ -88,7 +88,7 @@ function StoryTile({ s, urgent, wide }: { s: StoryListItem; urgent: boolean; wid
           onPress={async () => {
             // 밖으로 나가는 이미지에는 "나" 대신 실제 이름
             const ok = await saveStoryImage(
-              s.picks.map((p) => ({ id: p.user.id, name: p.user.name, photo: p.photo })),
+              s.picks.map((p) => ({ id: p.user.id, name: p.user.name, photo: p.photo, ...(p.text ? { text: p.text } : {}) })),
               s.room.name,
               s.date,
               fileName('roovi', s.room.name, s.date, 'STORY'),

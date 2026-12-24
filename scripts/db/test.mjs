@@ -239,6 +239,31 @@ try {
   await rejects('10분 지난 예약 확정 거부', () => as('service', 'select public.complete_upload($1, $2)', [r2.image_id, 1000]), /reservation_expired/);
   ok('저장 경로에 사용자 ID가 없다', !r1.r2_key.includes(U.id) && /^p\/[0-9a-f]{64}$/.test(r1.r2_key), r1.r2_key);
 
+  // ---------- 글만 올리기 (12/24) ----------
+  {
+    const usedBefore = (await one(U, 'select public.get_upload_state() as s')).s.used;
+    const ids = (await rows(U, 'select public.create_text_post($1, $2) as id', [[RU, RU2], '  오늘은 사진 없이 한 줄  '])).map((x) => x.id);
+    ok('[글] 두 룸에 글만 올리면 게시물 2개', ids.length === 2);
+    const tp = await one(U, 'select message, has_photo from public.posts where id = $1', [ids[0]]);
+    ok('[글] 앞뒤 공백을 지우고 사진 없음 표시', tp.message === '오늘은 사진 없이 한 줄' && tp.has_photo === false, JSON.stringify(tp));
+    ok('[글] 하루 한도에 사진과 합쳐 1개로 셈', (await one(U, 'select public.get_upload_state() as s')).s.used === usedBefore + 1);
+    ok('[글] 사진 주소는 없음', (await canView(U, ids[0])) === null);
+    ok('[글] 사진 게시물은 사진 있음 표시', (await one(U, 'select has_photo from public.posts where room_id = $1 and has_photo limit 1', [RU]))?.has_photo === true);
+    await rejects('[글] 빈 글 거부', () => as(U, 'select public.create_text_post($1, $2)', [[RU], '   ']), /message_required/);
+    await rejects('[글] 81자 거부', () => as(U, 'select public.create_text_post($1, $2)', [[RU], 'ㄱ'.repeat(81)]), /message_too_long/);
+    await rejects('[글] 남의 룸 거부', () => as(C, 'select public.create_text_post($1, $2)', [[RU], '안녕']), /not_member/);
+    await rejects('[글] 글 카드를 빈 글로 고치기 거부', () => as(U, 'select public.edit_post($1, $2)', [ids[0], '']), /message_required/);
+    await as(U, 'select public.edit_post($1, $2)', [ids[0], '고친 글']);
+    ok('[글] 글 카드 고치기', (await one(U, 'select message from public.posts where id = $1', [ids[0]])).message === '고친 글');
+    const img = (await su('select image_id from public.posts where id = $1', [ids[0]])).rows[0].image_id;
+    ok('[글] 파일 없는 한 장으로 기록', (await su('select r2_key, status from public.images where id = $1', [img])).rows[0].r2_key === null);
+    for (const id of ids) await as(U, 'select public.delete_post($1)', [id]);
+    const st = (await su('select status from public.images where id = $1', [img])).rows[0]?.status;
+    ok('[글] 다 지우면 지울 파일 없이 바로 지움 끝', st === 'purged' || st === undefined, String(st));
+    const keys = (await rows('service', 'select * from public.run_maintenance()')).map((x) => x.r2_key);
+    ok('[글] 정리 작업이 빈 파일 경로를 돌려주지 않음', !keys.includes(null));
+  }
+
   // ---------- 룸 개수 (동시 요청) ----------
   const V = await newUser('룸부자');
   const made = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => createRoom(V, `룸${i}`)));
@@ -562,6 +587,11 @@ try {
     ok('[둘러보기] 파일 위치는 안 줌', !/r2_key|photos\//.test(JSON.stringify(room)));
     ok('[둘러보기] 신고 안 된 사진 파일', !!(await one(ADM, 'select public.admin_image($1) as v', [other.image])).v);
     await rejects('[둘러보기] 없는 사진 거부', () => as(ADM, 'select public.admin_image($1)', [randomUUID()]), /not_found/);
+    // 글만 올린 카드(12/24): 파일이 없으니 빈 경로(Worker가 204로 알려 관리자 웹이 글을 그림), 없는 것과 구분
+    const [tpost] = (await rows(S2, 'select public.create_text_post($1, $2) as id', [[SR], '관리자 글 카드'])).map((x) => x.id);
+    const timg = (await su('select image_id from public.posts where id = $1', [tpost])).rows[0].image_id;
+    ok('[둘러보기] 글 카드는 빈 경로', (await one(ADM, 'select public.admin_image($1) as v', [timg])).v === '');
+    ok('[둘러보기] 글 카드도 룸 목록에', (await one(ADM, 'select public.admin_room($1) as v', [SR])).v.posts.some((x) => x.image === timg && x.message === '관리자 글 카드'));
     ok('[둘러보기] 회원 상세 참여 룸에 id', (await one(ADM, 'select public.admin_member($1) as v', [S2.id])).v.rooms.some((x) => x.id === SR));
     await as(ADM, "select public.admin_set_switch('admin_browse', false)");
     await rejects('[둘러보기] 끄면 룸 목록 막힘', () => as(ADM, 'select public.admin_rooms()'), /browse_off/);
@@ -848,11 +878,15 @@ try {
   ok('[푸시] 새 사진 알림이 구독한 사람 기기로 한 줄', pend.length === 1 && pend[0].user_id === P2.id && pend[0].kind === 'new_post' && pend[0].room_name === '푸시룸' && pend[0].actor_name === '푸시하나', JSON.stringify(pend));
   ok('[푸시] 구독 안 한 사람(P3) 알림도 보낸 것으로 표시', (await su("select count(*)::int n from public.notifications where user_id = $1 and kind = 'new_post' and pushed_at is null", [P3.id])).rows[0].n === 0);
   ok('[푸시] 한 번 꺼낸 건 다시 안 나옴', (await rows('service', 'select * from public.push_pending()')).length === 0);
+  ok('[푸시] 사진 알림은 사진 있음 표시', pend[0].has_photo === true);
+  await as(P1, 'select public.create_text_post($1, $2)', [[PR], '글만']);
+  const tpend = await rows('service', 'select * from public.push_pending()');
+  ok('[푸시] 글만 올린 알림은 사진 없음 표시', tpend.length === 1 && tpend[0].has_photo === false, JSON.stringify(tpend));
   ok('[푸시] 설정 기본값은 모두 켬', JSON.stringify((await one(P2, 'select public.get_notify_prefs() as v')).v) === '{"new_post":true,"reaction":true,"expiring":true}');
   await as(P2, 'select public.set_notify_prefs(false, true, true)');
   await upload(P1, [PR], '');
   ok('[푸시] 새 사진을 끄면 안 보냄', (await rows('service', 'select * from public.push_pending()')).length === 0);
-  ok('[푸시] 꺼도 앱 안 알림은 그대로 쌓임', (await su("select count(*)::int n from public.notifications where user_id = $1 and kind = 'new_post'", [P2.id])).rows[0].n === 2);
+  ok('[푸시] 꺼도 앱 안 알림은 그대로 쌓임', (await su("select count(*)::int n from public.notifications where user_id = $1 and kind = 'new_post'", [P2.id])).rows[0].n === 3);
   const p2post = (await upload(P2, [PR], '')).posts[0];
   await rows('service', 'select * from public.push_pending()');
   await as(P1, 'select public.push_subscribe($1, $2, $3)', [ep('p1'), key87, key22]);

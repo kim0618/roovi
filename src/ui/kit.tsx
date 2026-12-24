@@ -136,17 +136,94 @@ export function PillBtn({ icon, label, a11y, onPress }: { icon: ComponentProps<t
   );
 }
 
-/** STORY 조각 표지: 1장 전체, 2장 좌우, 3장 왼쪽 큰 1 + 오른쪽 2, 4장 2×2 (빈 칸이 안 남게) */
-export function Collage({ photos, radius = 12, style }: { photos: string[]; radius?: number; style?: ViewStyle }) {
+/** 사진 칸에 들어가는 것: 사진 주소, 또는 글만 올린 것의 글(12/24) */
+export type Shot = string | { text: string };
+export const shotOf = (p: { photo: string; message: string; textOnly?: boolean }): Shot => (p.textOnly ? { text: p.message } : p.photo);
+
+/** 글 카드 종이 색: 폴라로이드 종이(PAPER)보다 조금 진해 사진 칸 자리가 보인다 */
+export const TEXT_SHOT_BG = '#F1EADF';
+
+/**
+ * 글만 올린 것의 사진 칸(12/24): 종이 위 손글씨를 칸 가운데에 크게. 짧을수록 크게 쓴다.
+ * scale: 칸 폭 360 기준 크기 비율(방 카드·상세 1, STORY 장·조각은 작게)
+ */
+/** 글 카드 글씨 크기(칸 폭 320 기준): 짧을수록 크게. 올리기·수정 칸도 같은 규칙 */
+export const textShotSize = (text: string) => {
+  const n = Array.from(text).length;
+  return n <= 12 ? 40 : n <= 30 ? 32 : n <= 55 ? 27 : 23;
+};
+
+/** 글 카드 안에서 바로 쓰는 칸(올리기·수정). 같은 글씨의 보이지 않는 글로 높이를 재서 줄이 늘면 칸도 늘어난다 */
+export function TextShotInput({ value, onChange, label, placeholder, max = 80 }: { value: string; onChange: (t: string) => void; label: string; placeholder: string; max?: number }) {
+  const [h, setH] = useState(0);
+  const ref = useRef<ComponentRef<typeof TextInput>>(null);
+  // 고칠 때 커서를 글 끝에: 웹은 처음 잡힐 때 맨 앞이라 이어 쓰면 글 앞에 붙었다(12/24 에뮬레이터)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const el = ref.current as unknown as { setSelectionRange?: (a: number, b: number) => void; setSelection?: (a: number, b: number) => void; value?: string } | null;
+      const n = el?.value?.length ?? value.length;
+      if (el?.setSelectionRange) el.setSelectionRange(n, n);
+      else el?.setSelection?.(n, n);
+    }, 80);
+    return () => clearTimeout(t);
+    // 처음 열릴 때 한 번만
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const size = textShotSize(value);
+  const font = { fontFamily: HAND_FONT, fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: 'center' as const };
+  return (
+    <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 22 }]}>
+      <Text style={[font, { position: 'absolute', left: 22, right: 22, opacity: 0 }]} onLayout={(e) => setH(e.nativeEvent.layout.height)} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+        {(value || placeholder) + '\u200b'}
+      </Text>
+      <TextInput
+        value={value}
+        onChangeText={(t) => onChange(t.replace(/\n/g, ''))}
+        multiline
+        autoFocus
+        submitBehavior="blurAndSubmit"
+        placeholder={placeholder}
+        placeholderTextColor="rgba(59,47,39,0.45)"
+        maxLength={max}
+        accessibilityLabel={label}
+        spellCheck={false}
+        autoCorrect={false}
+        scrollEnabled={false}
+        ref={ref}
+        style={[font, { color: INK, paddingVertical: 0, height: h || undefined, maxHeight: '100%' }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none', overflow: 'hidden' } as object)]}
+      />
+    </View>
+  );
+}
+
+export function TextShot({ text, scale = 1, lines, style }: { text: string; scale?: number; lines?: number; style?: object }) {
+  const size = Math.round(textShotSize(text) * scale);
+  return (
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: TEXT_SHOT_BG, alignItems: 'center', justifyContent: 'center', padding: Math.round(22 * scale) }, style]}>
+      <Text style={{ fontFamily: HAND_FONT, color: INK, fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: 'center' }} numberOfLines={lines}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+/** STORY 조각 표지: 1장 전체, 2장 좌우, 3장 왼쪽 큰 1 + 오른쪽 2, 4장 2×2 (빈 칸이 안 남게). 글만 올린 것은 작은 글 카드 */
+export function Collage({ photos, radius = 12, style }: { photos: Shot[]; radius?: number; style?: ViewStyle }) {
   const p = photos.slice(0, 4);
   const cols = p.length <= 1 ? [p] : p.length === 2 ? [[p[0]], [p[1]]] : p.length === 3 ? [[p[0]], [p[1], p[2]]] : [[p[0], p[2]], [p[1], p[3]]];
   return (
     <View style={[{ borderRadius: radius, overflow: 'hidden', flexDirection: 'row', gap: 2, backgroundColor: theme.fill }, style]}>
       {cols.map((col, c) => (
         <View key={c} style={{ flex: 1, gap: 2 }}>
-          {col.map((uri, i) => (
-            <Image key={i} source={{ uri }} style={{ flex: 1 }} contentFit="cover" transition={150} />
-          ))}
+          {col.map((shot, i) =>
+            typeof shot === 'string' ? (
+              <Image key={i} source={{ uri: shot }} style={{ flex: 1 }} contentFit="cover" transition={150} />
+            ) : (
+              <View key={i} style={{ flex: 1 }}>
+                <TextShot text={shot.text} scale={p.length === 1 ? 0.85 : p.length === 2 ? 0.55 : 0.45} lines={3} />
+              </View>
+            ),
+          )}
         </View>
       ))}
     </View>

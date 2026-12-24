@@ -5,7 +5,7 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { reportPost } from '@/data/api';
 import { Btn, goBackBy, notify, Screen, theme } from '@/ui/kit';
 
-const REASONS = ['불쾌하거나 선정적인 사진', '괴롭힘·따돌림', '나를 허락 없이 찍은 사진', '폭력·위험한 내용', '기타'];
+const REASONS = ['불쾌하거나 선정적인 내용', '괴롭힘·따돌림', '나를 허락 없이 찍은 사진', '폭력·위험한 내용', '기타'];
 
 /** 신고 (12/15): 이유는 한 줄씩 동그라미 고르기, "기타"면 아래 입력 칸 */
 export default function Report() {
@@ -23,7 +23,7 @@ export default function Report() {
           onPress={async () => {
             try {
               const roomId = await reportPost(postId, reason === '기타' ? detail.trim() : reason);
-              notify('신고했어요. 이 사진은 가려 둘게요.');
+              notify('신고했어요. 내 화면에서는 가려 둘게요.');
               // 신고한 사진은 내 화면에서 가려지므로 사진 상세까지 닫고 그 전 화면으로
               goBackBy(2, roomId ? `/room/${roomId}` : '/rooms');
             } catch (e) {

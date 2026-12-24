@@ -118,6 +118,8 @@ async function viewPhoto(env: Env, post: string, q: URLSearchParams) {
 }
 
 async function photoResponse(env: Env, key: string) {
+  // 글만 올린 카드(12/24): 관리자 함수가 빈 경로를 준다. 사진 파일이 없으니 204로 알려 관리자 웹이 글을 그리게
+  if (key === '') return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
   const obj = await env.PHOTOS.get(key);
   if (!obj) throw new HttpError(404, 'not_found');
   const type = obj.httpMetadata?.contentType === 'image/webp' ? 'image/webp' : 'image/jpeg';

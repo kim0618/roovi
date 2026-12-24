@@ -9,7 +9,7 @@ import { theme } from '@/ui/kit';
 
 /**
  * + 를 누르면 + 버튼 바로 위(룸 제목 줄의 + 올리기면 바로 아래)에 뜨는 작은 메뉴 (화면 틀 안에서만 덮는다)
- * 룸 밖(룸 목록·아래 탭)에서 룸을 정해 열었으면 맨 위에 룸 이름 한 줄(룸 안에서는 이미 아는 룸이라 뺌), 그 아래 [촬영] [앨범에서 고르기] 두 줄. 닫기는 바깥 누르기
+ * 룸 밖(룸 목록·아래 탭)에서 룸을 정해 열었으면 맨 위에 룸 이름 한 줄(룸 안에서는 이미 아는 룸이라 뺌), 그 아래 [촬영] [앨범에서 고르기] [글만 쓰기](새로 올릴 때만, 12/24). 닫기는 바깥 누르기
  */
 export function UploadSheet() {
   const { open } = useUploadSheet();
@@ -18,7 +18,7 @@ export function UploadSheet() {
 }
 
 function Menu() {
-  const { roomName, anchor, onRemove } = useUploadSheet();
+  const { roomName, anchor, onRemove, onText } = useUploadSheet();
   const insets = useSafeAreaInsets();
   const dismiss = useBackToClose(true, closeUploadSheet);
   const [t] = useState(() => new Animated.Value(0));
@@ -50,6 +50,12 @@ function Menu() {
         <Item icon="camera-outline" label="촬영" onPress={() => choosePhoto(true, dismiss)} />
         <View style={st.rule} />
         <Item icon="images-outline" label="앨범에서 고르기" onPress={() => choosePhoto(false, dismiss)} />
+        {onText && (
+          <>
+            <View style={st.rule} />
+            <Item icon="create-outline" label="글만 쓰기" onPress={() => dismiss(onText)} />
+          </>
+        )}
         {onRemove && (
           <>
             <View style={st.rule} />
@@ -73,7 +79,7 @@ function place(rect: AnchorRect, box: { x: number; y: number; w: number }) {
   return { top: rect.y + rect.h + 8 - box.y, right: Math.max(12, box.x + box.w - (rect.x + rect.w)) };
 }
 
-function Item({ icon, label, onPress, danger }: { icon: 'camera-outline' | 'images-outline' | 'trash-outline'; label: string; onPress: () => void; danger?: boolean }) {
+function Item({ icon, label, onPress, danger }: { icon: 'camera-outline' | 'images-outline' | 'create-outline' | 'trash-outline'; label: string; onPress: () => void; danger?: boolean }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [st.item, pressed && { backgroundColor: 'rgba(255,255,255,0.06)' }]}>
       <Text style={[st.label, danger && { color: theme.danger }]}>{label}</Text>

@@ -20,7 +20,7 @@ type Row = Item & { ids: string[]; count: number };
 
 function group(list: Item[]): Row[] {
   const rows: Row[] = [];
-  const byKey = new Map<string, { row: Row; actors: string[] }>();
+  const byKey = new Map<string, { row: Row; actors: string[]; texts: number }>();
   for (const n of list) {
     if (n.kind !== 'new_post') {
       rows.push({ ...n, ids: [n.id], count: 1 });
@@ -31,18 +31,21 @@ function group(list: Item[]): Row[] {
     const g = byKey.get(key);
     if (!g) {
       const row: Row = { ...n, ids: [n.id], count: 1, date: day };
-      byKey.set(key, { row, actors: n.actorId ? [n.actorId] : [] });
+      byKey.set(key, { row, actors: n.actorId ? [n.actorId] : [], texts: n.textOnly ? 1 : 0 });
       rows.push(row);
       continue;
     }
     g.row.ids.push(n.id);
     g.row.count += 1;
+    if (n.textOnly) g.texts += 1;
     g.row.read = g.row.read && n.read;
     if (!g.row.photo && n.photo) g.row.photo = n.photo; // 맨 앞 사진이 지워졌으면 묶음의 다른 사진으로
     if (n.actorId && !g.actors.includes(n.actorId)) g.actors.push(n.actorId);
     const [first, ...rest] = g.actors;
     const who = `${first ? userById(first).name : '누군가'}님${rest.length ? ` 외 ${rest.length}명` : ''}`;
-    g.row.text = `${who}이 ${n.roomName}에 사진 ${g.row.count}장을 올렸어요`;
+    // 글만 올린 것이 섞이면 "사진·글 N개", 다 글이면 "글 N개를 남겼어요"(12/24)
+    g.row.text =
+      g.texts === 0 ? `${who}이 ${n.roomName}에 사진 ${g.row.count}장을 올렸어요` : g.texts === g.row.count ? `${who}이 ${n.roomName}에 글 ${g.row.count}개를 남겼어요` : `${who}이 ${n.roomName}에 사진·글 ${g.row.count}개를 올렸어요`;
   }
   return rows;
 }
@@ -99,7 +102,7 @@ export default function Notifications() {
                 {[!n.text.includes(n.roomName) && n.roomName, formatAgo(n.createdAt, now())].filter(Boolean).join(' · ')}
               </Text>
             </View>
-            {n.photo && <Image source={{ uri: n.photo }} style={st.thumb} contentFit="cover" />}
+            {!!n.photo && <Image source={{ uri: n.photo }} style={st.thumb} contentFit="cover" />}
           </Pressable>
         ))}
       </View>

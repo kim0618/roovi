@@ -6,15 +6,16 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Dimensions, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { getMyRooms, getUploadState, uploadPost, useQuery } from '@/data/api';
+import { createTextPost, getMyRooms, getUploadState, uploadPost, useQuery } from '@/data/api';
 import type { Room } from '@/data/types';
 import { openUploadSheet, pickedPhoto } from '@/lib/startUpload';
-import { Btn, ErrorBox, goBack, INK, Loading, Notice, notify, Polaroid, Screen, T, theme } from '@/ui/kit';
+import { Btn, ErrorBox, goBack, INK, Loading, Notice, notify, Polaroid, Screen, T, TEXT_SHOT_BG, TextShotInput, theme } from '@/ui/kit';
 
 const HAND = 'NanumPenScript';
 const MAX = 80;
 /** 한 줄 칸 글씨 한 줄 높이 */
 const HAND_LINE = 30;
+/** 글만 쓰기 글씨 크기: 보이는 카드(kit TextShot)와 같은 규칙, 짧을수록 크게 */
 
 /**
  * 올리기 (12/14 3차): + 를 누르면 [촬영] [앨범에서 고르기] 선택창(src/ui/UploadSheet.tsx) → 고른 사진이 든 이 화면.
@@ -23,9 +24,11 @@ const HAND_LINE = 30;
  * - 가운데 폴라로이드 한 장: 사진 칸(4:5) + 아래 흰 칸에 손글씨로 한 줄
  * - 보낼 룸은 공유창처럼 룸 커버 동그라미(줄바꿈), 고르면 루비 테두리 + 체크
  * - 버튼 글자가 보낼 곳을 그대로 보여 줌("제주 여행에 올리기")
+ * - 글만 쓰기(?text=1, 12/24): 사진 칸 자리에 바로 손글씨로 쓴다(80자, 짧을수록 크게). 아래 한 줄 칸은 없음
  */
 export default function Upload() {
-  const { room, pick: pickKey } = useLocalSearchParams<{ room?: string; pick?: string }>();
+  const { room, pick: pickKey, text: textParam } = useLocalSearchParams<{ room?: string; pick?: string; text?: string }>();
+  const textMode = textParam === '1';
   const state = useQuery(getUploadState);
   const rooms = useQuery(getMyRooms);
   const [fontsLoaded] = useFonts({ [HAND]: NanumPenScript_400Regular });
@@ -47,7 +50,7 @@ export default function Upload() {
 
   const toggle = (id: string) => setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
 
-  if (!photo) return <Redirect href="/rooms" />;
+  if (!photo && !textMode) return <Redirect href="/rooms" />;
   if (state.loading || rooms.loading) return <Screen title="올리기">{<Loading />}</Screen>;
   if (state.error) return <Screen title="올리기">{<ErrorBox message={state.error} />}</Screen>;
   const s = state.data!;
@@ -62,11 +65,12 @@ export default function Upload() {
       footer={
         <Btn
           label={label}
-          disabled={picked.length === 0 || busy || locked}
+          disabled={picked.length === 0 || busy || locked || (textMode && !message.trim())}
           onPress={async () => {
             setBusy(true);
             try {
-              await uploadPost(photo, picked, message.trim());
+              if (textMode) await createTextPost(picked, message.trim());
+              else await uploadPost(photo!, picked, message.trim());
               // 룸 하나에 올렸으면 그 룸으로 가서 올라간 걸 바로 보여 준다(룸 안에서 올렸으면 그대로 돌아감)
               if (!room && picked.length === 1) router.replace(`/room/${picked[0]}`);
               else goBack();
@@ -81,51 +85,76 @@ export default function Upload() {
       {s.blocked && <Notice tone="warn">지금은 사진을 올릴 수 없어요</Notice>}
       {!s.blocked && left <= 0 && <Notice tone="warn">오늘 10장을 다 올렸어요</Notice>}
 
+      {textMode && (
+        <Polaroid
+          width={paperW}
+          tilt={-1}
+          lift="high"
+          pad={12}
+          style={st.paper}
+          photoBg={TEXT_SHOT_BG}
+          photo={
+            <TextShotInput value={message} onChange={setMessage} label="글 쓰기" placeholder="여기에 적어 주세요" max={MAX} />
+          }
+          caption={
+            <View style={st.textFoot}>
+              {message.length >= MAX * 0.8 && (
+                <Text style={st.count}>
+                  {message.length}/{MAX}
+                </Text>
+              )}
+            </View>
+          }
+        />
+      )}
+
       {/* 폴라로이드: 사진 + 아래 흰 칸에 손글씨 한 줄 */}
-      <Polaroid
-        width={paperW}
-        tilt={-1}
-        lift="high"
-        pad={12}
-        style={st.paper}
-        photo={
-          <>
-            <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
-            <Pressable
-              ref={changeRef}
-              onPress={() => changeRef.current?.measureInWindow((x, y, w, h) => openUploadSheet({ title: '사진 바꾸기', anchor: { x, y, w, h }, onPick: setPhoto }))} hitSlop={8} accessibilityRole="button" accessibilityLabel="다른 사진 고르기" style={st.change}>
-              <Ionicons name="images-outline" size={15} color="#fff" />
-              <Text style={st.changeText}>바꾸기</Text>
-            </Pressable>
-          </>
-        }
-        caption={
-          <View style={st.caption}>
-            {/* 12/21 사용자 "텍스트 쓰는것도 없는데": 비어 있을 땐 연필 + 쓰는 줄로 칸임을 보이게. 글은 폴라로이드 오른쪽 아래에 쓰듯 오른쪽 정렬("오른쪽에 써지는게 더 자연스럽지않나") */}
-            {/* 길게 쓰면 칸이 다섯 줄까지 자라고, 40자를 넘으면 글씨를 조금 줄인다(좁은 폰에서 80자가 다섯 줄)(한 줄 칸이면 앞부분이 밀려 안 보였음, 12/23). 줄바꿈 글자는 받지 않는다 */}
-            <TextInput
-              value={message}
-              onChangeText={(t) => setMessage(t.replace(/\n/g, ''))}
-              multiline
-              submitBehavior="blurAndSubmit"
-              onContentSizeChange={(e) => setMsgH(Math.min(line * 5, Math.max(line, Math.ceil(e.nativeEvent.contentSize.height))))}
-              placeholder="한 줄 남기기"
-              placeholderTextColor="rgba(59,47,39,0.55)"
-              maxLength={MAX}
-              accessibilityLabel="한 줄 남기기"
-              spellCheck={false}
-              autoCorrect={false}
-              style={[st.hand, { height: msgH, fontSize: line === HAND_LINE ? 24 : 20, lineHeight: line, fontFamily: fontsLoaded ? HAND : undefined }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none' } as object)]}
-            />
-            {!message && <Ionicons name="pencil" size={17} color="rgba(59,47,39,0.55)" />}
-            {message.length >= MAX * 0.8 && (
-              <Text style={st.count}>
-                {message.length}/{MAX}
-              </Text>
-            )}
-          </View>
-        }
-      />
+      {!textMode && photo && (
+        <Polaroid
+          width={paperW}
+          tilt={-1}
+          lift="high"
+          pad={12}
+          style={st.paper}
+          photo={
+            <>
+              <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+              <Pressable
+                ref={changeRef}
+                onPress={() => changeRef.current?.measureInWindow((x, y, w, h) => openUploadSheet({ title: '사진 바꾸기', anchor: { x, y, w, h }, onPick: setPhoto }))} hitSlop={8} accessibilityRole="button" accessibilityLabel="다른 사진 고르기" style={st.change}>
+                <Ionicons name="images-outline" size={15} color="#fff" />
+                <Text style={st.changeText}>바꾸기</Text>
+              </Pressable>
+            </>
+          }
+          caption={
+            <View style={st.caption}>
+              {/* 12/21 사용자 "텍스트 쓰는것도 없는데": 비어 있을 땐 연필 + 쓰는 줄로 칸임을 보이게. 글은 폴라로이드 오른쪽 아래에 쓰듯 오른쪽 정렬("오른쪽에 써지는게 더 자연스럽지않나") */}
+              {/* 길게 쓰면 칸이 다섯 줄까지 자라고, 40자를 넘으면 글씨를 조금 줄인다(좁은 폰에서 80자가 다섯 줄)(한 줄 칸이면 앞부분이 밀려 안 보였음, 12/23). 줄바꿈 글자는 받지 않는다 */}
+              <TextInput
+                value={message}
+                onChangeText={(t) => setMessage(t.replace(/\n/g, ''))}
+                multiline
+                submitBehavior="blurAndSubmit"
+                onContentSizeChange={(e) => setMsgH(Math.min(line * 5, Math.max(line, Math.ceil(e.nativeEvent.contentSize.height))))}
+                placeholder="한 줄 남기기"
+                placeholderTextColor="rgba(59,47,39,0.55)"
+                maxLength={MAX}
+                accessibilityLabel="한 줄 남기기"
+                spellCheck={false}
+                autoCorrect={false}
+                style={[st.hand, { height: msgH, fontSize: line === HAND_LINE ? 24 : 20, lineHeight: line, fontFamily: fontsLoaded ? HAND : undefined }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none' } as object)]}
+              />
+              {!message && <Ionicons name="pencil" size={17} color="rgba(59,47,39,0.55)" />}
+              {message.length >= MAX * 0.8 && (
+                <Text style={st.count}>
+                  {message.length}/{MAX}
+                </Text>
+              )}
+            </View>
+          }
+        />
+      )}
 
       {/* 보낼 룸: 공유창처럼 룸 커버 동그라미 */}
       <View style={{ gap: 10 }}>
@@ -162,6 +191,7 @@ function RoomPick({ room, on, onPress }: { room: Room; on: boolean; onPress: () 
 
 const st = StyleSheet.create({
   paper: { alignSelf: 'center', marginTop: 8 },
+  textFoot: { height: 34, alignItems: 'flex-end', justifyContent: 'center', paddingHorizontal: 4 },
   change: { position: 'absolute', top: 10, right: 10, flexDirection: 'row', alignItems: 'center', gap: 5, height: 30, paddingHorizontal: 11, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.55)' },
   changeText: { color: '#fff', fontSize: 13, fontWeight: '600' },
   caption: { minHeight: 52, paddingVertical: 10, marginTop: 6, marginBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(59,47,39,0.16)' },

@@ -219,12 +219,15 @@ async function render() {
 }
 
 /** 큰 화면 사진: 틀을 사진 비율에 맞춰 검은 여백 없이, 설명은 사진 아래쪽에 겹쳐서. 누르면 화면 가득 */
-function framed(viewer, url, alt, caption) {
+function framed(viewer, url, alt, caption, text) {
   viewer.classList.remove('full');
   viewer.replaceChildren(h('div', { class: 'frame' },
-    h('img', { src: url, alt, onclick: () => viewer.classList.toggle('full') }),
+    url ? h('img', { src: url, alt, onclick: () => viewer.classList.toggle('full') }) : h('div', { class: 'tcard' }, text ?? ''),
     ...(caption ? [h('div', { class: 'cap small' }, caption)] : [])));
 }
+
+/** 사진 응답을 화면 주소로. 글만 올린 카드는 서버가 204(사진 파일 없음)를 주므로 null */
+const shot = async (res) => (res.status === 204 ? null : URL.createObjectURL(await res.blob()));
 
 // ---------- 신고 탭: 처리할 신고, 처리한 신고, 정지된 사람 ----------
 
@@ -328,16 +331,24 @@ async function reportView(id) {
   const photo = r.photo ?? {};
   // 들어오면 사진을 바로 받는다(처리 전 신고일 때만 서버가 내줌). 사진을 누르면 화면 가득
   const viewer = h('div', { class: 'viewer' });
+  let isText = false;
   viewer.replaceChildren(h('div', { class: 'gate' }, h('span', { class: 'faint' }, photo.viewable ? '불러오는 중' : '사진 파일이 이미 지워졌어요')));
   if (photo.viewable) {
     worker('/admin/report-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ report: r.id }) })
-      .then((res) => res.blob())
-      .then((blob) => framed(viewer, URL.createObjectURL(blob), '신고된 사진'))
+      .then(shot)
+      .then((url) => {
+        framed(viewer, url, '신고된 사진', null, photo.message);
+        // 글만 올린 카드면(사진 파일 없음 204) 화면의 "사진" 말을 "글"로(12/24)
+        if (!url) {
+          isText = true;
+          app.querySelectorAll('[data-text-word]').forEach((el) => (el.textContent = el.dataset.textWord));
+        }
+      })
       .catch((err) => viewer.replaceChildren(h('div', { class: 'gate' }, h('span', { class: 'faint' }, say(err)))));
   }
   /** 왼쪽 큰 화면에 사진과 설명 */
-  const showInViewer = (url, caption) => {
-    framed(viewer, url, '사진', caption);
+  const showInViewer = (url, caption, text) => {
+    framed(viewer, url, '사진', caption, text);
   };
   // 신고된 사람의 최근 사진(그 사람이 올린 것만). 처리 전 신고면 바로 받는다
   const authorBox = h('div', {});
@@ -355,14 +366,13 @@ async function reportView(id) {
       const cell = h('button', { class: 'thumb', title: ph.message || '' }, ph.reported && h('span', { class: 'mark' }, '신고됨'));
       grid.append(cell);
       worker('/admin/report-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ report: r.id, image: ph.image }) })
-        .then((res) => res.blob())
-        .then((blob) => {
-          const url = URL.createObjectURL(blob);
-          cell.prepend(h('img', { src: url, alt: '' }));
+        .then(shot)
+        .then((url) => {
+          cell.prepend(url ? h('img', { src: url, alt: '' }) : h('div', { class: 'tcard' }, ph.message ?? ''));
           cell.addEventListener('click', () => {
             grid.querySelectorAll('.thumb.on').forEach((x) => x.classList.remove('on'));
             cell.classList.add('on');
-            showInViewer(url, [time(ph.posted_at), ph.rooms, ph.message].filter(Boolean).join(' · '));
+            showInViewer(url, [time(ph.posted_at), ph.rooms, url ? ph.message : '글'].filter(Boolean).join(' · '), ph.message);
           });
         })
         .catch(() => cell.append(h('span', { class: 'small faint' }, '못 불러옴')));
@@ -395,7 +405,7 @@ async function reportView(id) {
       h('div', { class: 'ractions' },
         open && r.next && h('a', { href: `#/r/${r.next}`, class: 'small sub' }, '다음 신고 ›'),
         open && h('button', { class: 'secondary', onclick: () => resolve('keep', '문제없음으로 닫을까요? 같은 사진의 신고가 모두 닫혀요.', '신고를 닫았어요') }, '문제없음'),
-        open && h('button', { class: 'danger', onclick: () => resolve('remove', '이 사진을 모든 룸에서 삭제할까요?', '사진을 삭제했어요') }, '사진 삭제'),
+        open && h('button', { class: 'danger', 'data-text-word': '글 삭제', onclick: () => (isText ? resolve('remove', '이 글을 모든 룸에서 삭제할까요?', '글을 삭제했어요') : resolve('remove', '이 사진을 모든 룸에서 삭제할까요?', '사진을 삭제했어요')) }, '사진 삭제'),
         au && !au.suspended && h('button', { class: 'danger', onclick: () => act(SUSPEND_ASK(au.name), () => rpc('admin_suspend', { p_user: au.id, p_on: true }), '이용을 정지했어요') }, `${au.name}님 이용 정지`))),
     h('div', { class: 'rgrid' },
       viewer,
@@ -403,8 +413,8 @@ async function reportView(id) {
         panel('신고', r.others.length + 1, h('div', { class: 'list' },
           h('div', { class: 'small' }, h('span', { class: 'when' }, time(r.created_at)), h('span', { class: 'grow' }, r.reason, h('span', { class: 'faint' }, ' · '), ...[].concat(person(rp)))),
           r.others.map((o) => h('div', { class: 'small' }, h('span', { class: 'when' }, time(o.created_at)), h('span', { class: 'grow' }, o.reason, h('span', { class: 'faint' }, ' · '), ...[].concat(person(o.reporter_id && { id: o.reporter_id, name: o.reporter }))))))),
-        panel('사진', null, h('div', { class: 'list' },
-          row('한 줄 글', photo.message ? photo.message : h('span', { class: 'faint' }, '없음')),
+        panel(h('span', { 'data-text-word': '글' }, '사진'), null, h('div', { class: 'list' },
+          row(h('span', { 'data-text-word': '글' }, '한 줄 글'), photo.message ? photo.message : h('span', { class: 'faint' }, '없음')),
           row('올린 때', photo.posted_at ? time(photo.posted_at) : '-'),
           row('룸', r.room ? `${r.room.name} · ${r.room.members}명` : h('span', { class: 'faint' }, '없어진 룸')),
           photo.rooms > 1 && row('같이 올린 룸', `${photo.rooms}곳`),
@@ -557,8 +567,8 @@ async function roomView(id) {
     return app.replaceChildren(header('rooms'), h('a', { href: '#/rooms', class: 'small sub' }, '← 룸'), h('div', { style: 'margin-top:12px' }, empty(say(e))));
   }
   const viewer = h('div', { class: 'viewer' }, h('div', { class: 'gate' }, h('span', { class: 'faint' }, r.posts.length ? '불러오는 중' : '지금 보이는 사진이 없어요')));
-  const show = (url, caption) => {
-    framed(viewer, url, '사진', caption);
+  const show = (url, caption, text) => {
+    framed(viewer, url, '사진', caption, text);
   };
   const caption = (p) => [p.author?.name ?? '탈퇴한 사람', time(p.created_at), p.message, p.comments ? `댓글 ${p.comments}` : '', p.reactions ? `반응 ${p.reactions}` : ''].filter(Boolean).join(' · ');
   const grid = h('div', { class: 'thumbs' });
@@ -567,14 +577,13 @@ async function roomView(id) {
       p.reported && h('span', { class: 'mark' }, '신고됨'), h('span', { class: 'who' }, p.author?.name ?? '탈퇴한 사람'));
     grid.append(cell);
     worker('/admin/image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: p.image }) })
-      .then((res) => res.blob())
-      .then((blob) => {
-        const url = URL.createObjectURL(blob);
-        cell.prepend(h('img', { src: url, alt: '' }));
+      .then(shot)
+      .then((url) => {
+        cell.prepend(url ? h('img', { src: url, alt: '' }) : h('div', { class: 'tcard' }, p.message ?? ''));
         const pick = () => {
           grid.querySelectorAll('.thumb.on').forEach((x) => x.classList.remove('on'));
           cell.classList.add('on');
-          show(url, caption(p));
+          show(url, url ? caption(p) : caption({ ...p, message: '글' }), p.message);
         };
         cell.addEventListener('click', pick);
         if (i === 0) pick();

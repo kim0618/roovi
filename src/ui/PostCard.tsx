@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { meId, now, toggleReaction, userById } from '@/data/api';
 import type { Post } from '@/data/types';
 import { formatAgo, formatTime } from '@/lib/day';
-import { Avatar, Photo, Polaroid, PolaroidLine, theme } from '@/ui/kit';
+import { Avatar, Photo, Polaroid, PolaroidLine, TEXT_SHOT_BG, TextShot, theme } from '@/ui/kit';
 import { Burst, DoubleTap } from '@/ui/motion';
 import { pushOnce } from '@/lib/nav';
 
@@ -50,7 +50,7 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
         <Polaroid
           photo={
             <>
-              <Photo uri={p.photo} radius={0} />
+              {p.textOnly ? <TextShot text={p.message} /> : <Photo uri={p.photo} radius={0} />}
               <View style={st.pill} pointerEvents="none">
                 <Avatar user={author} size={20} />
                 <Text style={st.pillName}>{p.authorId === meId() ? '나' : author.name}</Text>
@@ -58,7 +58,8 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
               </View>
             </>
           }
-          caption={<PolaroidLine>{p.message}</PolaroidLine>}
+          photoBg={p.textOnly ? TEXT_SHOT_BG : undefined}
+          caption={<PolaroidLine>{p.textOnly ? ' ' : p.message}</PolaroidLine>}
         />
       </DoubleTap>
 

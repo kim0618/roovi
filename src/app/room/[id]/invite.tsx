@@ -62,7 +62,7 @@ export default function InviteScreen() {
   const members = room.data?.members ?? [];
   const full = members.length >= 10;
   const name = room.data?.room.name ?? '';
-  const recent = [...new Set(room.data?.days.flatMap((d) => d.posts).sort((a, b) => b.createdAt - a.createdAt).map((p) => p.photo) ?? [])];
+  const recent = [...new Set(room.data?.days.flatMap((d) => d.posts).sort((a, b) => b.createdAt - a.createdAt).map((p) => p.photo).filter(Boolean) ?? [])];
   // 12/22 대표 사진이 있으면 앞 카드는 대표 사진, 뒤 부채는 최근 사진. 없으면 지금처럼 최근 사진 → 색 + 글자
   const cover = room.data?.room.cover;
   const front = cover ?? recent[0];

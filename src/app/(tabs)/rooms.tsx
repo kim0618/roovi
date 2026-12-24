@@ -6,7 +6,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { getRooms, now, useQuery, useUploadLock, type RoomSummary } from '@/data/api';
 import { formatAgo } from '@/lib/day';
-import { Avatar, Btn, Empty, ErrorBox, PillBtn, Screen, Skeleton, T, theme } from '@/ui/kit';
+import { Avatar, Btn, Empty, ErrorBox, PillBtn, Screen, Skeleton, T, TextShot, theme } from '@/ui/kit';
 import { openUploadSheet } from '@/lib/startUpload';
 import { pushOnce } from '@/lib/nav';
 import { refreshRoomWidget } from '@/widget/update';
@@ -67,19 +67,30 @@ export default function Rooms() {
   );
 }
 
+/** 안 본 것이 글뿐이면 "새 글", 사진뿐이면 "새 사진", 섞이면 "새 글·사진"(12/24 글만 올리기). 최근 8개로 판단 */
+function newLabel(r: RoomSummary) {
+  const seen = r.recent.slice(0, r.unseen);
+  const texts = seen.filter((x) => x.text !== undefined).length;
+  if (texts === 0) return '새 사진';
+  return texts === seen.length && r.unseen <= seen.length ? '새 글' : '새 글·사진';
+}
+
 function RoomCard({ r }: { r: RoomSummary }) {
   const locked = !!useUploadLock();
-  const cover = r.recent[0]?.photo;
+  // 가장 최근 한 장이 표지: 글만 올린 것이면 글 카드(12/24)
+  const first = r.recent[0];
+  const cover = first?.photo;
+  const coverText = first?.text;
   const isNew = now() - r.room.createdAt < 24 * 3600 * 1000;
   const members = r.isPersonal ? '개인' : `${r.memberCount}명`;
   const last = r.lastPost && (r.isPersonal ? r.lastPost.message || '사진' : `${r.lastPost.author.name}: ${r.lastPost.message || '사진'}`);
   const open = () => pushOnce(`/room/${r.room.id}`);
 
-  if (!cover) {
+  if (!cover && coverText === undefined) {
     return (
       <View style={st.emptyCard}>
         {/* 12/22 대표 사진이 있으면 사진 없는 룸도 얼굴이 보이게 */}
-        {r.room.cover && (
+        {!!r.room.cover && (
           <Pressable onPress={open} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <Image source={{ uri: r.room.cover }} style={st.emptyCover} contentFit="cover" transition={150} />
           </Pressable>
@@ -121,7 +132,7 @@ function RoomCard({ r }: { r: RoomSummary }) {
   const expiring = week[0].count;
   return (
     <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={r.room.name} style={({ pressed }) => [st.card, pressed && { opacity: 0.85 }]}>
-      <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+      {coverText !== undefined ? <TextShot text={coverText} style={{ paddingTop: 64, paddingBottom: 96 }} scale={0.85} lines={2} /> : <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />}
       <LinearGradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)']} style={st.topShade} />
       <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.88)']} locations={[0, 0.45, 1]} style={st.bottomShade} />
 
@@ -140,7 +151,7 @@ function RoomCard({ r }: { r: RoomSummary }) {
 
       {r.unseen > 0 && (
         <View style={st.newBadge}>
-          <Text style={st.newText}>새 사진 {r.unseen}</Text>
+          <Text style={st.newText}>{newLabel(r)} {r.unseen}</Text>
         </View>
       )}
 
