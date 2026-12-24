@@ -20,17 +20,17 @@ function linkOf(inv: Invite) {
   return `${siteUrl()}/invite/${inv.token}`;
 }
 
-/** 카카오톡 공유 카드: 보낸 사람·룸 이름이 제목, 아래 버튼 "들어가기" */
-async function sendKakao(inv: Invite, roomName: string, myName: string) {
+/** 카카오톡 공유 카드: 보낸 사람·룸 이름이 제목, 설명은 받는 사람이 처음 알아야 할 것(12/24), 아래 버튼 "초대 받기" */
+async function sendKakao(inv: Invite, room: { name: string; members: number }, myName: string) {
   await shareToKakao({
-    title: myName ? `${myName}님이 '${roomName}' 룸에 초대했어요` : `'${roomName}' 룸에 초대받았어요`,
-    description: 'roovi · 우리들의 일주일',
+    title: myName ? `${myName}님이 '${room.name}' 룸에 초대했어요` : `'${room.name}' 룸에 초대받았어요`,
+    description: `멤버 ${room.members}명 · 사진은 7일 뒤 사라지는 비공개 룸`,
     url: linkOf(inv),
-    // 12/23 카톡이 2:1 그림을 가운데만 정사각형 가깝게 잘라 roovi 글씨가 "ovi"로 잘림 → 정사각형 그림 + 크기 알림(옛 kakao-invite.png는 이미 보낸 카드용으로 남김)
-    imageUrl: `${siteUrl()}/kakao-invite-sq.png`,
+    // 12/24 흐린 폴라로이드 세 장 초대장(scripts/dev/kakao-cards.py). 카톡이 같은 주소 그림을 기억하므로 새 이름. 12/23 정사각형 + 크기 알림
+    imageUrl: `${siteUrl()}/kakao-invite-blur.png`,
     imageWidth: 800,
     imageHeight: 800,
-    button: '들어가기',
+    button: '초대 받기',
   });
 }
 
@@ -113,7 +113,7 @@ export default function InviteScreen() {
             <Pressable
               disabled={full || !room.data}
               accessibilityRole="button"
-              onPress={() => void linkNow().then((inv) => sendKakao(inv, name, myName)).catch((e: unknown) => notify(e instanceof Error && e.message !== 'kakao sdk' ? e.message : '카카오톡을 열지 못했어요. 링크 복사로 보내 주세요.'))}
+              onPress={() => void linkNow().then((inv) => sendKakao(inv, { name, members: members.length }, myName)).catch((e: unknown) => notify(e instanceof Error && e.message !== 'kakao sdk' ? e.message : '카카오톡을 열지 못했어요. 링크 복사로 보내 주세요.'))}
               style={({ pressed }) => [st.kakaoBtn, (full || !room.data) && { opacity: 0.35 }, pressed && { opacity: 0.7 }]}>
               <KakaoMark />
               <Text style={st.kakaoText}>카카오톡으로 보내기</Text>
