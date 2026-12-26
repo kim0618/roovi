@@ -7,7 +7,7 @@ import { Platform } from 'react-native';
 
 import { expiresAtOf, type RecordDate } from '@/lib/day';
 
-import type { AppNotification, DevScenario, Invite, NotificationKind, Post, Report, Room, User } from '../types';
+import type { Align, AppNotification, DevScenario, Invite, NotificationKind, Post, Report, Room, User } from '../types';
 import { supabase } from './client';
 import { DEV_LOGINS, WORKER_URL } from './config';
 import { finishOidc, oidcReady, startOidc, type SocialProvider } from './oidc';
@@ -253,6 +253,9 @@ export async function setRoomCover(roomId: string, uri: string | null) {
 export type NotifyPrefs = { new_post: boolean; reaction: boolean; expiring: boolean };
 export const getNotifyPrefs = () => rpc<NotifyPrefs>('get_notify_prefs');
 export const setNotifyPrefs = (p: NotifyPrefs) => rpc<void>('set_notify_prefs', { p_new_post: p.new_post, p_reaction: p.reaction, p_expiring: p.expiring });
+// 룸마다 알림 끄기(12/26, 마이그레이션 20261226040000)
+export const getMutedRooms = async () => ((await rpc<string[]>('get_muted_rooms')) ?? []).map(String);
+export const setRoomMuted = (roomId: string, on: boolean) => rpc<void>('set_room_muted', { p_room: roomId, p_on: on });
 export const pushSubscribe = (endpoint: string, p256dh: string, auth: string) => rpc<void>('push_subscribe', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth });
 export const pushUnsubscribe = (endpoint: string) => rpc<void>('push_unsubscribe', { p_endpoint: endpoint });
 
@@ -342,6 +345,32 @@ export async function sync(force = false): Promise<void> {
 
 /** 서버가 한 번에 주는 행 수(Supabase 기본 1000)에 잘리지 않게 끝까지 나눠 받는다. 정렬이 고정돼야 겹치거나 빠지지 않는다 */
 const PAGE = 1000;
+// 12/26에 생긴 칸: 글 정렬(posts.text_align, 마이그레이션 20261226010000), 댓글 고친 시각(comments.edited_at, 20261226020000), 답글(comments.parent_id, 20261226050000).
+// 개발 서버가 운영 DB를 같이 써서, 그 마이그레이션 전 DB면 칸이 없다: 처음 받을 때 칸이 없다는 오류(42703)가 나면
+// 두 칸 없이 받고, 올리기·고치기에도 정렬을 보내지 않는다(옛 함수 그대로). 두 마이그레이션은 같이 입힌다
+let alignCol = true;
+const ALIGNS: Align[] = ['left', 'center', 'right'];
+const alignNo = (a?: Align) => (a && alignCol ? { p_align: ALIGNS.indexOf(a) } : {});
+const postCols = () =>
+  `id,room_id,author_id,message,created_at,record_date,expires_at,story_pick,has_photo,paper${alignCol ? ',text_align' : ''},reactions(user_id,emoji,created_at),comments(id,author_id,body,created_at${alignCol ? ',edited_at,parent_id' : ''})`;
+async function loadPosts() {
+  const q = () =>
+    allRows((from, to) =>
+      supabase
+        .from('posts')
+        .select(postCols())
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to) as unknown as PromiseLike<{ data: Row[] | null; error: unknown }>,
+    );
+  let r = await q();
+  if (r.error && alignCol && (r.error as { code?: string }).code === '42703') {
+    alignCol = false;
+    r = await q();
+  }
+  return r;
+}
+
 async function allRows(page: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: unknown }>) {
   const rows: Row[] = [];
   // 받는 사이 새 행이 앞에 끼면 다음 쪽에 같은 행이 또 온다: id가 있으면 한 번만
@@ -371,14 +400,7 @@ async function load() {
   const [rooms, posts, profiles, notes, blocks, saves, reads, reports, upload] = await Promise.all([
     supabase.from('rooms').select('id,name,cover_color,cover_key,owner_id,created_at,room_members(user_id,joined_at,include_join_day,visible_from)'),
     // 보이는 7일치(RLS가 거름). 반응·댓글도 차단한 사람 것은 RLS가 뺀다
-    allRows((from, to) =>
-      supabase
-        .from('posts')
-        .select('id,room_id,author_id,message,created_at,record_date,expires_at,story_pick,has_photo,paper,reactions(user_id,emoji,created_at),comments(id,author_id,body,created_at)')
-        .order('created_at', { ascending: false })
-        .order('id')
-        .range(from, to),
-    ),
+    loadPosts(),
     supabase.from('profiles').select('id,name,color,photo_key'),
     supabase.from('notifications').select('id,kind,room_id,post_id,actor_id,record_date,created_at,read_at').order('created_at', { ascending: false }).limit(200),
     supabase.from('blocks').select('blocked_id'),
@@ -409,7 +431,7 @@ async function load() {
     coverColor: String(r.cover_color),
     ownerId: String(r.owner_id),
     createdAt: ms(r.created_at as string),
-    members: ((r.room_members as Row[]) ?? []).map((m) => ({ userId: String(m.user_id), joinedAt: ms(m.joined_at as string), includeJoinDay: !!m.include_join_day })),
+    members: ((r.room_members as Row[]) ?? []).map((m) => ({ userId: String(m.user_id), joinedAt: ms(m.joined_at as string), includeJoinDay: !!m.include_join_day, visibleFrom: ms(m.visible_from as string) })),
   }));
   remoteDb.users = must(profiles as { data: Row[] | null; error: unknown }).map((p) => {
     const a = avatarVersion(p.photo_key) ? avatarSigned.get(String(p.id)) : undefined;
@@ -427,9 +449,10 @@ async function load() {
       createdAt: ms(p.created_at as string),
       storyPick: !!p.story_pick,
       ...(p.has_photo === false ? { textOnly: true, paper: Number(p.paper ?? 0) } : {}),
+      ...(p.text_align != null ? { align: ALIGNS[Number(p.text_align)] } : {}),
       reactions: [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds })),
       comments: ((p.comments as Row[]) ?? [])
-        .map((c) => ({ id: String(c.id), authorId: String(c.author_id), text: String(c.body), createdAt: ms(c.created_at as string) }))
+        .map((c) => ({ id: String(c.id), authorId: String(c.author_id), text: String(c.body), createdAt: ms(c.created_at as string), ...(c.edited_at ? { edited: true } : {}), ...(c.parent_id ? { parentId: String(c.parent_id) } : {}) }))
         .sort((a, b) => a.createdAt - b.createdAt),
     };
   });
@@ -520,13 +543,8 @@ export function toggleReaction(postId: string, emoji: string): Promise<void> {
   // 서버 상태를 처음 알게 되는 이모지는 지금 화면 상태가 곧 서버 상태
   for (const r of post.reactions) if (!sent.has(r.emoji) && mineOf(r.emoji)) sent.set(r.emoji, true);
   if (!sent.has(emoji)) sent.set(emoji, false);
+  // 12/26 이모지는 여러 개 같이(전엔 하나만, 다른 것을 누르면 바꿔 끼움): 누른 것만 켜고 끈다
   const on = !mineOf(emoji);
-  if (on && emoji !== '❤️')
-    for (const r of [...post.reactions])
-      if (r.emoji !== '❤️' && r.emoji !== emoji && mineOf(r.emoji)) {
-        setMine(post, r.emoji, false);
-        want.set(r.emoji, false);
-      }
   setMine(post, emoji, on);
   want.set(emoji, on);
   loadedAt = Date.now();
@@ -537,7 +555,7 @@ export function toggleReaction(postId: string, emoji: string): Promise<void> {
       for (;;) {
         const diff = [...want].filter(([e, v]) => sent.get(e) !== v);
         if (!diff.length) break;
-        // 끄기를 먼저 보내야 "이모지 하나" 규칙에 걸리지 않는다
+        // 끄기를 먼저 보낸다(마이그레이션 20261226030000 전 DB의 "이모지 하나" 규칙에 걸리지 않게)
         const [e, v] = diff.find(([, x]) => !x) ?? diff[0];
         const r = v
           ? await supabase.from('reactions').insert({ post_id: postId, emoji: e })
@@ -545,7 +563,6 @@ export function toggleReaction(postId: string, emoji: string): Promise<void> {
         // 이미 있음(23505)은 원한 상태가 이미 서버에 있다는 뜻
         if (r.error && !(v && (r.error as { code?: string }).code === '23505')) throw toError(r.error);
         sent.set(e, v);
-        if (v && e !== '❤️') for (const k of [...sent.keys()]) if (k !== e && k !== '❤️') sent.set(k, false);
       }
       loadedAt = Date.now();
     } catch (err) {
@@ -563,12 +580,14 @@ export function toggleReaction(postId: string, emoji: string): Promise<void> {
   return job;
 }
 
-export async function addComment(postId: string, text: string) {
-  const row = must(await supabase.from('comments').insert({ post_id: postId, body: text }).select('id,created_at').single()) as unknown as Row;
+export async function addComment(postId: string, text: string, parentId?: string) {
+  // 답글(12/26): DB가 답글의 답글을 원댓글로 바꿔 넣으므로 돌려받은 parent_id를 쓴다. 칸이 없는 옛 DB면 그냥 댓글로
+  const reply = parentId && alignCol ? { parent_id: parentId } : {};
+  const row = must(await supabase.from('comments').insert({ post_id: postId, body: text, ...reply }).select(parentId && alignCol ? 'id,created_at,parent_id' : 'id,created_at').single()) as unknown as Row;
   // 전체를 다시 받으면 느린 연결에서 몇 초 걸려 보낸 댓글이 늦게 뜬다(12/21 운영 시험): 받은 행을 바로 붙이고 지금 읽은 것으로 친다
   const post = remoteDb.posts.find((x) => x.id === postId);
   if (post && session.userId) {
-    post.comments = [...post.comments, { id: String(row.id), authorId: session.userId, text, createdAt: ms(row.created_at as string) }];
+    post.comments = [...post.comments, { id: String(row.id), authorId: session.userId, text, createdAt: ms(row.created_at as string), ...(row.parent_id ? { parentId: String(row.parent_id) } : {}) }];
     loadedAt = Date.now();
   } else invalidate();
 }
@@ -577,7 +596,8 @@ export async function addComment(postId: string, text: string) {
 export function deleteComment(commentId: string): Promise<void> {
   const post = remoteDb.posts.find((p) => p.comments.some((c) => c.id === commentId));
   if (post) {
-    post.comments = post.comments.filter((c) => c.id !== commentId);
+    // 원댓글을 지우면 답글도 같이 지워진다(DB on delete cascade)
+    post.comments = post.comments.filter((c) => c.id !== commentId && c.parentId !== commentId);
     loadedAt = Date.now();
   }
   return (async () => {
@@ -591,12 +611,25 @@ export function deleteComment(commentId: string): Promise<void> {
   })();
 }
 
+/** 내 댓글 고치기(12/26): 고친 값을 바로 반영(다시 받기 없이) */
+export async function editComment(commentId: string, text: string) {
+  const body = text.trim();
+  await rpc('edit_comment', { p_comment: commentId, p_body: body });
+  const c = remoteDb.posts.flatMap((p) => p.comments).find((x) => x.id === commentId);
+  if (c && c.text !== body) {
+    c.text = body;
+    c.edited = true;
+  }
+  loadedAt = Date.now();
+}
+
 /** 내 사진 한 줄 고치기: 고친 값을 바로 반영(다시 받기 없이) */
-export async function editPost(postId: string, message: string) {
-  await rpc('edit_post', { p_post: postId, p_message: message });
+export async function editPost(postId: string, message: string, align?: Align) {
+  await rpc('edit_post', { p_post: postId, p_message: message, ...alignNo(align) });
   const post = remoteDb.posts.find((x) => x.id === postId);
   if (post) {
     post.message = message.trim();
+    if (align && alignCol) post.align = align;
     loadedAt = Date.now();
   } else invalidate();
 }
@@ -659,9 +692,9 @@ export async function getUploadState() {
  * 올리기: ① 자리 잡기(하루 장수·룸 권한, DB) → ② 사진을 다시 저장해 위치 정보를 빼고 300KB 아래로(기기)
  * → ③ Worker로 파일 전송(Worker가 크기·형식·위치 정보를 다시 확인하고 게시물을 만든다)
  */
-export async function uploadPost(photo: string, roomIds: string[], message: string) {
+export async function uploadPost(photo: string, roomIds: string[], message: string, align?: Align) {
   const file = await preparePhoto(photo);
-  const rows = await rpc<{ image_id: string; r2_key: string }[]>('reserve_upload', { p_rooms: roomIds, p_message: message });
+  const rows = await rpc<{ image_id: string; r2_key: string }[]>('reserve_upload', { p_rooms: roomIds, p_message: message, ...alignNo(align) });
   const imageId = rows[0]?.image_id;
   if (!imageId) throw new RemoteError('잠시 뒤에 다시 시도해 주세요.');
   const res = await worker(`/upload?image=${encodeURIComponent(imageId)}`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file.body });
@@ -680,6 +713,7 @@ export async function uploadPost(photo: string, roomIds: string[], message: stri
     authorId: String(p.author_id),
     photo,
     message: String(p.message ?? ''),
+    ...(align && alignCol ? { align } : {}),
     createdAt: ms(p.created_at as string),
     reactions: [],
     comments: [],
@@ -690,8 +724,8 @@ export async function uploadPost(photo: string, roomIds: string[], message: stri
 }
 
 /** 글만 올리기(12/24): 사진 예약·Worker 없이 DB 함수 하나로 바로 게시. 만든 행을 받아 바로 보여 준다(uploadPost와 같은 이유) */
-export async function createTextPost(roomIds: string[], message: string, paper: number) {
-  const ids = (await rpc<string[] | { create_text_post: string }[]>('create_text_post', { p_rooms: roomIds, p_message: message, p_paper: paper })) ?? [];
+export async function createTextPost(roomIds: string[], message: string, paper: number, align?: Align) {
+  const ids = (await rpc<string[] | { create_text_post: string }[]>('create_text_post', { p_rooms: roomIds, p_message: message, p_paper: paper, ...alignNo(align) })) ?? [];
   const postIds = ids.map((x) => (typeof x === 'string' ? x : x.create_text_post));
   const made = postIds.length ? await supabase.from('posts').select('id,room_id,author_id,message,created_at').in('id', postIds) : null;
   if (!made || made.error || !made.data?.length) {
@@ -705,6 +739,7 @@ export async function createTextPost(roomIds: string[], message: string, paper: 
     photo: '',
     textOnly: true,
     paper,
+    ...(align && alignCol ? { align } : {}),
     message: String(p.message ?? ''),
     createdAt: ms(p.created_at as string),
     reactions: [],
@@ -749,6 +784,13 @@ export async function deleteRoom(roomId: string) {
 
 export async function markRead(id: string) {
   must(await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', id).is('read_at', null));
+  invalidate();
+}
+
+/** 여러 알림을 한 번에 읽음으로 (사진·룸을 직접 열었을 때, 12/26) */
+export async function markReadMany(ids: string[]) {
+  if (!ids.length) return;
+  must(await supabase.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids).is('read_at', null));
   invalidate();
 }
 

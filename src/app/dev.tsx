@@ -35,6 +35,7 @@ const SCREENS: [string, string, string][] = [
   ['기록', '사진 상세 (다른 사람 사진)', '/post/p14'],
   ['STORY', 'STORY 이미지 1~10명 미리보기', '/dev-story'],
   ['STORY', 'STORY: 대학 동기 12/15 (3명, 지민 2장)', '/room/r1/story/2026-12-15'],
+  ['STORY', '사람 스토리: 대학 동기 지민 (룸 안 얼굴 누르기, 12/26)', '/room/r1/member/jimin'],
   ['STORY', 'STORY: 대학 동기 12/14 (소라가 들어온 날)', '/room/r1/story/2026-12-14'],
   ['STORY', 'STORY: 나만의 기록 12/14 (개인 룸)', '/room/r3/story/2026-12-14'],
   ['기타', '신고', '/report/p14'],

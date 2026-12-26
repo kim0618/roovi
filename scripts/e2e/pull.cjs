@@ -16,7 +16,7 @@ const OUT = process.argv[2];
   const scrollBy = (y) => page.evaluate(`(${SC}).scrollBy(0, ${y})`);
   const ind = () => page.evaluate(() => [...document.querySelectorAll('[data-testid=pull-indicator]')].map((d) => Number(getComputedStyle(d).opacity)));
   const R = []; const ok = (n, c, x = '') => R.push(`${c ? 'PASS' : 'FAIL'} ${n}${x !== '' ? ' :: ' + x : ''}`);
-  await page.goto('http://localhost:8095/rooms'); await wait(3000);
+  await page.goto((process.env.E2E_URL || 'http://localhost:8095') + '/rooms'); await wait(3000);
   // 탭 다시 누르면 맨 위로
   await scrollBy(900); await wait(800);
   const before = await scrollTop();
@@ -41,7 +41,7 @@ const OUT = process.argv[2];
   ok('조금 당기면 제자리', true);
   // 중간에서 아래로 끌면 스크롤만 되는지는 합성 터치로 스크롤이 안 돼 여기서 못 본다(12/16 에뮬레이터 실제 터치로 확인)
   // 룸 화면도
-  await page.goto('http://localhost:8095/room/r1'); await wait(3000);
+  await page.goto((process.env.E2E_URL || 'http://localhost:8095') + '/room/r1'); await wait(3000);
   await drag(195, 250, 520, 14, 200);
   const opa4 = await ind();
   ok('룸 화면 당기기', opa4.some((o) => Number(o) > 0.9), JSON.stringify(opa4));

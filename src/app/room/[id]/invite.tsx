@@ -10,7 +10,7 @@ import { openAvatarSheet } from '@/lib/startUpload';
 import type { Invite } from '@/data/types';
 import { canKakaoShare, preloadKakao, shareToKakao } from '@/lib/kakaoShare';
 import { siteUrl } from '@/lib/site';
-import { Avatar, Btn, Choice, confirmAsk, ErrorBox, notify, Notice, Polaroid, PolaroidLine, Screen, theme, ToggleRow } from '@/ui/kit';
+import { Avatar, Btn, Choice, confirmAsk, ErrorBox, notify, Notice, Polaroid, PolaroidLine, Screen, theme } from '@/ui/kit';
 import { KakaoMark } from '@/ui/SignIn';
 
 const HOUR = 60 * 60 * 1000;
@@ -46,7 +46,7 @@ async function share(inv: Invite, roomName: string) {
 /**
  * 초대하기 (12/15): 룸 폴라로이드 한 장 + "초대 링크 보내기" 한 번이면 끝
  * - 위: 룸의 가장 최근 사진(없으면 룸 색 + 첫 글자)을 폴라로이드로, 아래 칸에 손글씨 룸 이름, 그 밑에 멤버 얼굴·인원
- * - 링크 조건(유효 시간·횟수·오늘 사진)은 한 줄 요약으로 접어 두고 누르면 펼침
+ * - 링크 조건(유효 시간·횟수)은 한 줄 요약으로 접어 두고 누르면 펼침
  * - 버튼 한 번에 링크를 만들고 바로 공유창(웹은 복사). 만든 링크는 아래 줄에 [복사]
  */
 export default function InviteScreen() {
@@ -55,7 +55,8 @@ export default function InviteScreen() {
   const invites = useQuery(() => getInvites(id), [id]);
   const [hours, setHours] = useState(24);
   const [uses, setUses] = useState(5);
-  const [includeToday, setIncludeToday] = useState(false);
+  // 12/26 처음 들어오는 사람은 룸 기록을 다 보므로 "오늘 사진도 보여 주기"는 뺐다(서버 인자는 옛 앱 때문에 남김)
+  const includeToday = false;
   const [openOpts, setOpenOpts] = useState(false);
   const coverRef = useRef<ComponentRef<typeof View>>(null);
   const [made, setMade] = useState<Invite>();
@@ -79,7 +80,7 @@ export default function InviteScreen() {
       setCoverBusy(false);
     }
   };
-  const summary = `${hours === 168 ? '7일' : `${hours}시간`} · ${uses}명 · ${includeToday ? '오늘 사진부터 보여 줌' : '들어온 뒤 사진부터'}`;
+  const summary = `${hours === 168 ? '7일' : `${hours}시간`} · ${uses}명`;
   const canRevoke = (inv: Invite) => inv.createdBy === meId() || room.data?.room.ownerId === meId();
   // 12/22 목록에는 내가 만든 링크만(방장은 전부: 폐기용). 남의 링크는 주소도 못 보고 할 수 있는 게 없어 헷갈리기만 했다
   const live = invites.data?.filter((i) => i.expiresAt > now() && canRevoke(i)) ?? [];
@@ -213,7 +214,6 @@ export default function InviteScreen() {
                 value={uses}
                 onChange={setUses}
               />
-              <ToggleRow label="오늘 사진도 보여 주기" value={includeToday} onChange={setIncludeToday} />
             </View>
           )}
         </View>

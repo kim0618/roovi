@@ -22,14 +22,14 @@ const ok = (name, cond, extra = '') => log.push(`${cond ? 'PASS' : 'FAIL'} ${nam
     return { file, size: fs.statSync(file).size, head: head.toString('hex') };
   };
 
-  await page.goto('http://localhost:8095/post/p14'); await wait(3000);
+  await page.goto((process.env.E2E_URL || 'http://localhost:8095') + '/post/p14'); await wait(3000);
   await step('사진 저장', async () => {
     await lab('더 보기').click(); await wait(500);
     const r = await grab('photo', () => txt('이 사진 저장').click());
     ok('사진 한 장 jpg', r.head.startsWith('ffd8') && r.size > 10000, `${r.file} ${r.size}`);
   });
   await step('신고 사유', async () => {
-    await page.goto('http://localhost:8095/report/p14'); await wait(2500);
+    await page.goto((process.env.E2E_URL || 'http://localhost:8095') + '/report/p14'); await wait(2500);
     const off = () => page.locator('[aria-disabled="true"]', { hasText: '신고하기' }).count();
     ok('처음엔 신고하기 꺼짐', (await off()) === 1);
     ok('안내 문구 없음', !(await page.getByText(/운영자가 확인해요/).count()));
@@ -41,7 +41,7 @@ const ok = (name, cond, extra = '') => log.push(`${cond ? 'PASS' : 'FAIL'} ${nam
     ok('신고한 사진은 룸에서 빠짐', (await page.getByText('오늘 점심 🍱', { exact: true }).count()) === 0 && (await page.getByText('오늘 점심 🍜', { exact: true }).count()) === 1);
   });
   await step('STORY 탭 저장', async () => {
-    await page.goto('http://localhost:8095/stories'); await wait(3000);
+    await page.goto((process.env.E2E_URL || 'http://localhost:8095') + '/stories'); await wait(3000);
     const r = await grab('story', () => page.getByLabel(/STORY 저장$/).locator('visible=true').first().click());
     ok('STORY 이미지 jpg', r.head.startsWith('ffd8') && r.size > 50000, `${r.file} ${r.size}`);
     await wait(500);

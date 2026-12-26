@@ -20,7 +20,7 @@ const VPS = [['p320', 320, 568, true], ['p390', 390, 844, true], ['p430', 430, 9
     p.on('pageerror', (e) => problems.push(`${name} 오류: ${String(e).slice(0, 120)}`));
     for (let i = 0; i < routes.length; i++) {
       const [label, href] = routes[i];
-      await p.goto('http://localhost:8095' + href, { waitUntil: 'load' }).catch(() => {});
+      await p.goto((process.env.E2E_URL || 'http://localhost:8095') + href, { waitUntil: 'load' }).catch(() => {});
       await p.waitForTimeout(href === '/' ? 4200 : 1600);
       const bad = await p.evaluate(() => {
         const vw = innerWidth, out = [];

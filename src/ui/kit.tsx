@@ -9,7 +9,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { registerToastLift, showConfirm, showToast } from '@/lib/overlay';
 import { NETWORK_ERROR, refetch } from '@/data/api';
-import type { User } from '@/data/types';
+import type { Align, User } from '@/data/types';
 
 import { buildTheme } from './palette';
 import { usePullRefresh, useTabTop } from './pull';
@@ -137,8 +137,46 @@ export function PillBtn({ icon, label, a11y, onPress }: { icon: ComponentProps<t
 }
 
 /** 사진 칸에 들어가는 것: 사진 주소, 또는 글만 올린 것의 글(12/24) */
-export type Shot = string | { text: string; paper?: number };
-export const shotOf = (p: { photo: string; message: string; textOnly?: boolean; paper?: number }): Shot => (p.textOnly ? { text: p.message, paper: p.paper } : p.photo);
+export type Shot = string | { text: string; paper?: number; align?: Align };
+/**
+ * 웹 아래 여백: 홈 바(safe-area-inset-bottom) + extra, 적어도 min. 브라우저가 CSS로 직접 계산한다(12/26 아이폰).
+ * react-native-web은 문자열 값을 그대로 CSS로 넘긴다. 홈 바가 없는 기기는 env()가 0이라 min이 된다
+ */
+export const webSafeBottom = (min: number, extra = 0) => `max(${min}px, calc(env(safe-area-inset-bottom) + ${extra}px))` as unknown as number;
+
+export const shotOf = (p: { photo: string; message: string; textOnly?: boolean; paper?: number; align?: Align }): Shot => (p.textOnly ? { text: p.message, paper: p.paper, align: p.align } : p.photo);
+
+/** 글 정렬(12/26). 정렬 없이 올라간 예전 글은 그때 모양대로: 글 카드 가운데, 사진 밑 한 줄 왼쪽 */
+export const alignOf = (p: { align?: Align; textOnly?: boolean }): Align => p.align ?? (p.textOnly ? 'center' : 'left');
+/** 새로 쓸 때 처음 정렬: 글 카드 가운데, 사진 밑 한 줄 오른쪽(12/21 "오른쪽에 써지는 게 자연스럽다", 쓰는 칸과 같게) */
+export const defaultAlign = (textOnly: boolean): Align => (textOnly ? 'center' : 'right');
+
+/** 정렬 고르기(올리기·고치기): 왼쪽·가운데·오른쪽 세 칸. 아이콘은 줄 세 개를 그 쪽으로 붙여 그린다 */
+export function AlignPicker({ value, onChange }: { value: Align; onChange: (a: Align) => void }) {
+  const items: { a: Align; label: string }[] = [
+    { a: 'left', label: '왼쪽 정렬' },
+    { a: 'center', label: '가운데 정렬' },
+    { a: 'right', label: '오른쪽 정렬' },
+  ];
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6 }}>
+      {items.map(({ a, label }) => {
+        const on = a === value;
+        const ink = on ? theme.bg : theme.sub;
+        const side = a === 'left' ? 'flex-start' : a === 'right' ? 'flex-end' : 'center';
+        return (
+          <Pressable key={a} onPress={() => onChange(a)} hitSlop={4} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={label} style={{ width: 40, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? theme.text : theme.fill }}>
+            <View style={{ width: 16, gap: 3, alignItems: side }}>
+              {[16, 10, 13].map((w, i) => (
+                <View key={i} style={{ width: w, height: 2, borderRadius: 1, backgroundColor: ink }} />
+              ))}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 /**
  * 글 카드 종이(12/24 사용자 "지금 타입 다 가능하게 고르게"). 번호는 DB posts.paper와 같다(0~5, 순서를 바꾸지 말 것).
@@ -215,7 +253,7 @@ const keepLines = (t: string) => {
 };
 
 /** 글 카드 안에서 바로 쓰는 칸(올리기·수정). 같은 글씨의 보이지 않는 글로 높이를 재서 줄이 늘면 칸도 늘어난다 */
-export function TextShotInput({ value, onChange, label, placeholder, max = 80, paper }: { value: string; onChange: (t: string) => void; label: string; placeholder: string; max?: number; paper?: number }) {
+export function TextShotInput({ value, onChange, label, placeholder, max = 80, paper, align = 'center' }: { value: string; onChange: (t: string) => void; label: string; placeholder: string; max?: number; paper?: number; align?: Align }) {
   const [h, setH] = useState(0);
   const [y, setY] = useState<number>();
   const pp = paperOf(paper);
@@ -233,7 +271,7 @@ export function TextShotInput({ value, onChange, label, placeholder, max = 80, p
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const size = textShotSize(value);
-  const font = { fontFamily: HAND_FONT, fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: 'center' as const };
+  const font = { fontFamily: HAND_FONT, fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: align };
   // 카드 어디를 눌러도 글 칸으로(12/24 "안써지는데": 숨은 높이 재기 글자가 글 칸을 덮어 터치를 가로챘고, 글 칸 밖 빈 곳은 눌러도 반응이 없었다)
   return (
     <Pressable onPress={() => ref.current?.focus()} accessible={false} style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 22 }, Platform.OS === 'web' && ({ cursor: 'text' } as object)]}>
@@ -262,7 +300,7 @@ export function TextShotInput({ value, onChange, label, placeholder, max = 80, p
   );
 }
 
-export function TextShot({ text, paper, scale = 1, lines, style }: { text: string; paper?: number; scale?: number; lines?: number; style?: object }) {
+export function TextShot({ text, paper, align = 'center', scale = 1, lines, style }: { text: string; paper?: number; align?: Align; scale?: number; lines?: number; style?: object }) {
   const size = Math.round(textShotSize(text) * scale);
   const lh = Math.round(size * 1.3);
   const pp = paperOf(paper);
@@ -270,7 +308,8 @@ export function TextShot({ text, paper, scale = 1, lines, style }: { text: strin
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: pp.bg, alignItems: 'center', justifyContent: 'center', padding: Math.round(22 * scale) }, style]}>
       {pp.rule && y !== undefined && <Rules y={y} lh={lh} color={pp.rule} />}
-      <Text style={{ fontFamily: HAND_FONT, color: pp.ink, fontSize: size, lineHeight: lh, textAlign: 'center' }} numberOfLines={lines} onLayout={pp.rule ? (e) => setY(e.nativeEvent.layout.y) : undefined}>
+      {/* 정렬이 가운데가 아니면 글 칸을 카드 폭만큼 펴야 줄이 그 쪽으로 붙는다 */}
+      <Text style={{ fontFamily: HAND_FONT, color: pp.ink, fontSize: size, lineHeight: lh, textAlign: align, alignSelf: align === 'center' ? 'auto' : 'stretch' }} numberOfLines={lines} onLayout={pp.rule ? (e) => setY(e.nativeEvent.layout.y) : undefined}>
         {text}
       </Text>
     </View>
@@ -290,7 +329,7 @@ export function Collage({ photos, radius = 12, style }: { photos: Shot[]; radius
               <Image key={i} source={{ uri: shot }} style={{ flex: 1 }} contentFit="cover" transition={150} />
             ) : (
               <View key={i} style={{ flex: 1 }}>
-                <TextShot text={shot.text} paper={shot.paper} scale={p.length === 1 ? 0.85 : p.length === 2 ? 0.55 : 0.45} lines={3} />
+                <TextShot text={shot.text} paper={shot.paper} align={shot.align} scale={p.length === 1 ? 0.85 : p.length === 2 ? 0.55 : 0.45} lines={3} />
               </View>
             ),
           )}
@@ -337,7 +376,8 @@ export function Screen({
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardShown();
   const webKb = useWebKeyboardInset();
-  const footerBottom = keyboard || webKb ? 16 + webKb : Math.max(16, insets.bottom + 8);
+  // 12/26 아이폰(이용자 의견 "하단이 잘 안 눌림, 아래가 조금 잘림"): 웹은 브라우저가 직접 계산하는 홈 바 높이(env)로. JS로 잰 값은 처음에 0으로 올 수 있다
+  const footerBottom = keyboard || webKb ? 16 + webKb : Platform.OS === 'web' ? webSafeBottom(16, 8) : Math.max(16, insets.bottom + 8);
   // 아이폰 카드 모양 창(올리기 화면)처럼 화면 맨 위에서 시작하지 않으면, 자판 피하기가 그만큼 덜 올린다: 내려온 만큼 보정
   const rootRef = useRef<ComponentRef<typeof View>>(null);
   const [winY, setWinY] = useState(0);
@@ -656,9 +696,9 @@ export function Polaroid({ photo, caption, width, tilt = 0, lift = 'low', pad = 
 }
 
 /** 폴라로이드 아래 손글씨 한 줄. big = 혼자 놓인 한 장(초대)의 가운데 이름 */
-export function PolaroidLine({ children, lines = 2, big = false }: { children: ReactNode; lines?: number; big?: boolean }) {
+export function PolaroidLine({ children, lines = 2, big = false, align }: { children: ReactNode; lines?: number; big?: boolean; align?: Align }) {
   return (
-    <Text numberOfLines={lines} style={[pola.line, big && pola.lineBig, { fontFamily: HAND_FONT }]}>
+    <Text numberOfLines={lines} style={[pola.line, big && pola.lineBig, { fontFamily: HAND_FONT }, align && { textAlign: align }]}>
       {children}
     </Text>
   );

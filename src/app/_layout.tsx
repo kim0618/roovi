@@ -34,6 +34,23 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
   if (vp && !/interactive-widget/.test(vp.getAttribute('content') ?? '')) vp.setAttribute('content', `${vp.getAttribute('content')}, interactive-widget=resizes-content`);
   // 12/23 Expo 기본 틀이 lang="en"이라 크롬이 "영어 페이지를 번역할까요?"를 띄움(설치한 앱에서도). 배포본은 deploy-web.sh가 파일에서 바꾸고, 여기선 개발 서버용
   document.documentElement.lang = 'ko';
+  // 12/26 아이폰(이용자 의견 "아이폰에서 터치가 잘 안 됨, 특히 하단 탭"): 아이폰·아이패드에서만
+  // 1) viewport-fit=cover: 없으면 홈 바 높이(safe-area-inset-bottom)가 0으로 와서 하단 탭이 홈 바 위에 겹쳤다. 그 자리는 iOS가 쓸어 올리기로 먼저 가로챈다
+  // 2) 화면 높이를 실제로 보이는 높이(100dvh)로: 100%는 사파리 아래 주소창에 가려지는 부분까지 잡을 수 있다
+  //    아래 여백(홈 바)은 하단 탭·아래 버튼 칸이 직접 env로 띄운다(kit webSafeBottom)
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios) {
+    const c = vp?.getAttribute('content') ?? '';
+    if (vp && !/viewport-fit/.test(c)) vp.setAttribute('content', `${c}, viewport-fit=cover`);
+    if (!document.getElementById('ios-height')) {
+      const tag = document.createElement('style');
+      tag.id = 'ios-height';
+      // 3) 위 여백(12/26 운영 점검): 홈 화면 앱은 상태 표시줄이 투명(black-translucent)이라 화면이 시계 밑까지 올라간다.
+      //    안전 영역 라이브러리가 웹에서 위 높이를 0으로 줘서 머리줄이 시계와 겹칠 수 있었다 → 브라우저가 직접 계산(env). 사파리 안에서는 0
+      tag.textContent = '@supports (height: 100dvh){html,body,#root{height:100dvh}}#root{box-sizing:border-box;padding-top:env(safe-area-inset-top)}';
+      document.head.appendChild(tag);
+    }
+  }
 }
 
 // 브라우저 포커스 테두리(흰 줄): 손·마우스로 누를 땐 안 보이게, Tab·방향키로 옮길 때만 보이게.

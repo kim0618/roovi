@@ -13,7 +13,7 @@ import { currentEndpoint } from '@/lib/push';
 import * as mockDb from './mock';
 import * as R from './remote';
 import { REMOTE } from './remote/config';
-import type { AppNotification, Comment, DevScenario, Invite, Membership, Post, Room, User } from './types';
+import type { Align, AppNotification, Comment, DevScenario, Invite, Membership, Post, Room, User } from './types';
 
 type Db = typeof mockDb & { unseen?: Record<string, number> };
 const db: Db = REMOTE ? (R.remoteDb as unknown as Db) : mockDb;
@@ -169,6 +169,11 @@ function myMembership(room: Room): Membership | undefined {
   return room.members.find((m) => m.userId === db.ME);
 }
 
+/** 이 멤버가 사진을 보기 시작하는 시각. 서버 값(visible_from)을 그대로 쓰고, 가짜 데이터는 룸 만든 시각(12/26 규칙: 처음 들어온 사람은 룸 기록 전체) */
+function visibleFromOf(m: Membership, room: Room): number {
+  return m.visibleFrom ?? room.createdAt;
+}
+
 /** 이 사진을 지금 내가 볼 수 있는가 (나중에 Worker의 can_view와 같은 규칙) */
 function canView(p: Post, room: Room): boolean {
   if (p.deleted) return false;
@@ -179,8 +184,7 @@ function canView(p: Post, room: Room): boolean {
   if (!m) return false;
   const date = recordDateOf(p.createdAt);
   if (expiresAtOf(date) <= now()) return false;
-  const visibleFrom = m.includeJoinDay ? dayStartOf(recordDateOf(m.joinedAt)) : m.joinedAt;
-  return p.createdAt >= visibleFrom;
+  return p.createdAt >= visibleFromOf(m, room);
 }
 
 /** 화면에 내보낼 사진: 차단한 사람의 댓글·반응은 뺀다(원본은 그대로) */
@@ -207,10 +211,12 @@ export type RoomSummary = {
   isPersonal: boolean;
   /** 오늘부터 과거로 7일, 날짜별 사진 수 */
   activity: { date: RecordDate; count: number }[];
+  /** 홈 카드를 옆으로 넘겨 한 장씩 보는 것(12/26): 최근 사진·글 10장까지, 최신 → 오래된 것. 카드가 대표 사진을 맨 앞에 붙인다 */
+  slides: { id: string; photo: string; date: RecordDate; author: string; message: string; text?: string; paper?: number; align?: Align }[];
   lastPost?: { author: User; message: string; createdAt: number };
   /** 볼 수 있는 사진 최신순 (홈 목록에 가로로 보여 준다) */
   /** text: 글만 올린 것(photo는 빈 값, 12/24) */
-  recent: { id: string; photo: string; date: RecordDate; text?: string; paper?: number }[];
+  recent: { id: string; photo: string; date: RecordDate; text?: string; paper?: number; align?: Align }[];
   /** 볼 수 있는 사진 전체 수 */
   photoCount: number;
   unseen: number;
@@ -232,8 +238,12 @@ export async function getRooms(): Promise<RoomSummary[]> {
         memberCount: room.members.length,
         isPersonal: room.members.length === 1,
         activity: dates.map((date) => ({ date, count: visible.filter((p) => recordDateOf(p.createdAt) === date).length })),
+        slides: [...visible]
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .slice(0, 10)
+          .map((p) => ({ id: p.id, photo: p.photo, date: recordDateOf(p.createdAt), author: userById(p.authorId).name, message: p.message, ...(p.textOnly ? { text: p.message, paper: p.paper, align: p.align } : {}) })),
         lastPost: last && { author: userById(last.authorId), message: last.message, createdAt: last.createdAt },
-        recent: [...visible].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8).map((p) => ({ id: p.id, photo: p.photo, date: recordDateOf(p.createdAt), ...(p.textOnly ? { text: p.message, paper: p.paper } : {}) })),
+        recent: [...visible].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8).map((p) => ({ id: p.id, photo: p.photo, date: recordDateOf(p.createdAt), ...(p.textOnly ? { text: p.message, paper: p.paper, align: p.align } : {}) })),
         photoCount: visible.length,
         unseen: db.unseen ? (db.unseen[room.id] ?? 0) : db.seenRooms.includes(room.id) ? 0 : room.id === 'r4' ? 1 : room.id === 'r1' ? 2 : 0,
         members: [...room.members]
@@ -295,8 +305,8 @@ export async function getRoom(id: string): Promise<RoomDetail> {
     // 내가 볼 수 있는 사진 기준 (들어오기 전 사진으로 "올림" 표시가 생기지 않게)
     postedToday: visible.some((p) => p.authorId === m.userId && recordDateOf(p.createdAt) === today),
   }));
-  const joinedMidway = !me.includeJoinDay && recordDateOf(me.joinedAt) >= visibleDates(now())[6];
-  const visibleFrom = me.includeJoinDay ? dayStartOf(recordDateOf(me.joinedAt)) : me.joinedAt;
+  const visibleFrom = visibleFromOf(me, room);
+  const joinedMidway = visibleFrom > dayStartOf(visibleDates(now())[6]);
   return wait({ room, members, me, joinedMidway, visibleFrom, days });
 }
 
@@ -335,17 +345,19 @@ export async function toggleReaction(postId: string, emoji: string) {
     post.reactions.push(r);
   }
   const adding = !r.userIds.includes(db.ME);
-  // 하트는 따로, 이모지는 한 사람이 하나(12/22): 다른 이모지를 누르면 바꿔 끼움
-  if (adding && emoji !== '❤️') for (const x of post.reactions) if (x.emoji !== '❤️') x.userIds = x.userIds.filter((u) => u !== db.ME);
+  // 이모지는 여러 개 같이(12/26, 전엔 하나만 바꿔 끼움). 하트도 따로 누르고 뺀다
   r.userIds = adding ? [...r.userIds, db.ME] : r.userIds.filter((u) => u !== db.ME);
   post.reactions = post.reactions.filter((x) => x.userIds.length > 0);
   changed();
 }
 
-export async function addComment(postId: string, text: string) {
-  if (REMOTE) return write(() => R.addComment(postId, text));
+export async function addComment(postId: string, text: string, parentId?: string) {
+  if (REMOTE) return write(() => R.addComment(postId, text, parentId));
   const post = db.posts.find((p) => p.id === postId)!;
-  const c: Comment = { id: `c${Date.now()}`, authorId: db.ME, text, createdAt: now() };
+  // 답글은 한 단계만: 답글에 단 답글은 그 원댓글 아래로(DB와 같게)
+  const par = parentId ? post.comments.find((x) => x.id === parentId) : undefined;
+  const top = par?.parentId ?? par?.id;
+  const c: Comment = { id: `c${Date.now()}`, authorId: db.ME, text, createdAt: now(), ...(top ? { parentId: top } : {}) };
   post.comments = [...post.comments, c];
   changed();
 }
@@ -357,16 +369,31 @@ export async function deleteComment(postId: string, commentId: string) {
     return write(() => job);
   }
   const post = db.posts.find((p) => p.id === postId)!;
-  post.comments = post.comments.filter((c) => c.id !== commentId);
+  post.comments = post.comments.filter((c) => c.id !== commentId && c.parentId !== commentId);
+  changed();
+}
+
+/** 내 댓글 고치기(12/26, 200자, 쓴 사람만) */
+export async function editComment(postId: string, commentId: string, text: string) {
+  const t = text.trim();
+  if (!t) throw new ApiError('댓글을 적어 주세요.');
+  if (t.length > 200) throw new ApiError('댓글은 200자까지 쓸 수 있어요.');
+  if (REMOTE) return write(() => R.editComment(commentId, t));
+  const c = db.posts.find((p) => p.id === postId)?.comments.find((x) => x.id === commentId);
+  if (c && c.text !== t) {
+    c.text = t;
+    c.edited = true;
+  }
   changed();
 }
 
 /** 내 사진 한 줄 고치기(80자, 이 룸 게시물만) */
-export async function editPost(postId: string, message: string) {
+export async function editPost(postId: string, message: string, align?: Align) {
   if (message.trim().length > 80) throw new ApiError('한 줄은 80자까지 쓸 수 있어요.');
-  if (REMOTE) return write(() => R.editPost(postId, message));
+  if (REMOTE) return write(() => R.editPost(postId, message, align));
   const post = db.posts.find((p) => p.id === postId)!;
   post.message = message.trim();
+  if (align) post.align = align;
   changed();
 }
 
@@ -440,12 +467,13 @@ export async function getStory(roomId: string, date: RecordDate): Promise<StoryD
     const choices = dayPosts.filter((p) => p.authorId === uid);
     return { user: userById(uid), choices, pick: storyPickOf(choices) };
   });
-  const joinedMidway = !me.includeJoinDay && recordDateOf(me.joinedAt) === date;
+  const vf = visibleFromOf(me, room);
+  const joinedMidway = vf > dayStartOf(date) && recordDateOf(vf) === date;
   return wait({ room, date, expiresAt: expiresAtOf(date), entries, joinedMidway });
 }
 
 /** STORY 탭: 내 룸들의 마감된 날 STORY를 최신 날짜순으로 (사진이 있는 날만) */
-export type StoryListItem = { room: Room; date: RecordDate; expiresAt: number; picks: { user: User; photo: string; text?: string; paper?: number }[]; isPersonal: boolean; saved: boolean };
+export type StoryListItem = { room: Room; date: RecordDate; expiresAt: number; picks: { user: User; photo: string; text?: string; paper?: number; align?: Align }[]; isPersonal: boolean; saved: boolean };
 
 export async function getStories(): Promise<StoryListItem[]> {
   guardNetwork();
@@ -462,7 +490,7 @@ export async function getStories(): Promise<StoryListItem[]> {
       const picks = authors.map((uid) => {
         const choices = dayPosts.filter((p) => p.authorId === uid);
         const pick = storyPickOf(choices);
-        return { user: userById(uid), photo: pick.photo, ...(pick.textOnly ? { text: pick.message, paper: pick.paper } : {}) };
+        return { user: userById(uid), photo: pick.photo, ...(pick.textOnly ? { text: pick.message, paper: pick.paper, align: pick.align } : {}) };
       });
       out.push({ room, date, expiresAt: expiresAtOf(date), picks, isPersonal: room.members.length === 1, saved: !!db.storySaves[`${room.id}:${date}`] });
     }
@@ -516,9 +544,9 @@ export function uploadLockReason(): string | undefined {
   return undefined;
 }
 
-export async function uploadPost(photo: string, roomIds: string[], message: string) {
+export async function uploadPost(photo: string, roomIds: string[], message: string, align?: Align) {
   guardNetwork();
-  if (REMOTE) return write(() => R.uploadPost(photo, roomIds, message));
+  if (REMOTE) return write(() => R.uploadPost(photo, roomIds, message, align));
   if (db.scenario.uploadBlocked) throw new ApiError('지금은 사진을 올릴 수 없어요');
   if (db.scenario.dailyLimitReached || db.quota.used >= db.quota.limit) throw new ApiError('오늘은 10장을 모두 올렸어요. 새벽 4시에 다시 채워져요.');
   roomIds.forEach((roomId, i) => {
@@ -528,6 +556,7 @@ export async function uploadPost(photo: string, roomIds: string[], message: stri
       authorId: db.ME,
       photo,
       message,
+      ...(align ? { align } : {}),
       createdAt: now(),
       reactions: [],
       comments: [],
@@ -538,15 +567,15 @@ export async function uploadPost(photo: string, roomIds: string[], message: stri
 }
 
 /** 글만 올리기(12/24): 사진 없이 손글씨 카드 한 장. 하루 10개 한도는 사진과 합쳐 센다 */
-export async function createTextPost(roomIds: string[], message: string, paper = 0) {
+export async function createTextPost(roomIds: string[], message: string, paper = 0, align?: Align) {
   guardNetwork();
   const m = message.trim();
   if (!m) throw new ApiError('글을 적어 주세요.');
-  if (REMOTE) return write(() => R.createTextPost(roomIds, m, paper));
+  if (REMOTE) return write(() => R.createTextPost(roomIds, m, paper, align));
   if (db.scenario.uploadBlocked) throw new ApiError('지금은 사진을 올릴 수 없어요');
   if (db.scenario.dailyLimitReached || db.quota.used >= db.quota.limit) throw new ApiError('오늘은 10장을 모두 올렸어요. 새벽 4시에 다시 채워져요.');
   roomIds.forEach((roomId, i) => {
-    db.posts.push({ id: `new${Date.now()}${i}`, roomId, authorId: db.ME, photo: '', textOnly: true, paper, message: m, createdAt: now(), reactions: [], comments: [] });
+    db.posts.push({ id: `new${Date.now()}${i}`, roomId, authorId: db.ME, photo: '', textOnly: true, paper, ...(align ? { align } : {}), message: m, createdAt: now(), reactions: [], comments: [] });
   });
   db.quota.used += 1;
   changed();
@@ -663,7 +692,7 @@ export async function joinByInvite(token: string): Promise<string> {
   const v = await getInvite(token);
   if (v.status !== 'ok') throw new ApiError('초대 링크를 쓸 수 없어요.');
   if (!v.alreadyMember) {
-    v.room.members.push({ userId: db.ME, joinedAt: now(), includeJoinDay: v.invite.includeToday });
+    v.room.members.push({ userId: db.ME, joinedAt: now(), includeJoinDay: v.invite.includeToday, visibleFrom: v.room.createdAt });
     v.invite.uses += 1;
     changed();
   }
@@ -725,6 +754,29 @@ export async function getNotifications(): Promise<(AppNotification & { roomName:
   );
 }
 
+/**
+ * 화면에서 직접 본 것의 알림을 읽음으로 (12/26 이용자 의견 "알림 눌러서 봐도 색 안 바뀜").
+ * 알림 목록을 거치지 않고 푸시·룸·사진으로 바로 열어도 같은 걸 다시 "안 읽음"으로 보여 주지 않게.
+ * 이미 다 읽었으면 서버를 부르지 않는다.
+ */
+async function markSeenWhere(match: (n: AppNotification) => boolean) {
+  const ids = db.notifications.filter((n) => !n.read && match(n)).map((n) => n.id);
+  if (!ids.length) return;
+  if (REMOTE) return write(() => R.markReadMany(ids));
+  db.notifications.forEach((n) => ids.includes(n.id) && (n.read = true));
+  changed();
+}
+
+/** 사진 상세를 열었다: 그 사진의 새 사진·반응·댓글 알림 */
+export function markPostSeen(postId: string) {
+  return markSeenWhere((n) => n.postId === postId);
+}
+
+/** 룸을 열었다: 그 룸의 새 사진·입장 알림, 날짜로 들어왔으면 그날 저장 안내도 */
+export function markRoomAlertsSeen(roomId: string, date?: string) {
+  return markSeenWhere((n) => n.roomId === roomId && (n.kind === 'new_post' || n.kind === 'joined' || (n.kind === 'expiring' && !!date && n.date === date)));
+}
+
 export async function markRead(id: string) {
   if (REMOTE) return write(() => R.markRead(id));
   const n = db.notifications.find((x) => x.id === id);
@@ -757,7 +809,7 @@ export async function getMe(): Promise<User & { roomCount: number; ownedCount: n
 }
 
 /** 내 일주일: 보이는 7일(오래된 날 → 오늘) 날마다 내가 올린 사진 중 가장 최근 한 장 */
-export async function getMyWeek(): Promise<{ date: RecordDate; post?: { id: string; photo: string; text?: string; paper?: number }; count: number }[]> {
+export async function getMyWeek(): Promise<{ date: RecordDate; post?: { id: string; photo: string; text?: string; paper?: number; align?: Align }; count: number }[]> {
   await pull();
   const dates = [...visibleDates(now())].reverse();
   const mine = db.posts.filter((p) => p.authorId === db.ME && db.rooms.some((r) => r.id === p.roomId && canView(p, r))).sort((a, b) => b.createdAt - a.createdAt);
@@ -765,7 +817,7 @@ export async function getMyWeek(): Promise<{ date: RecordDate; post?: { id: stri
     dates.map((date) => {
       const day = mine.filter((p) => recordDateOf(p.createdAt) === date);
       // 여러 룸에 같이 올린 한 장은 1로 센다: 사진은 주소, 글은 글+시각으로
-      return { date, post: day[0] && { id: day[0].id, photo: day[0].photo, ...(day[0].textOnly ? { text: day[0].message, paper: day[0].paper } : {}) }, count: new Set(day.map((p) => (p.textOnly ? `t:${p.createdAt}:${p.message}` : p.photo))).size };
+      return { date, post: day[0] && { id: day[0].id, photo: day[0].photo, ...(day[0].textOnly ? { text: day[0].message, paper: day[0].paper, align: day[0].align } : {}) }, count: new Set(day.map((p) => (p.textOnly ? `t:${p.createdAt}:${p.message}` : p.photo))).size };
     }),
   );
 }
@@ -808,6 +860,25 @@ export async function setNotifyPrefs(p: NotifyPrefs) {
   if (REMOTE) return R.setNotifyPrefs(p);
   mockPrefs = { ...p };
 }
+/**
+ * 룸마다 알림 끄기(12/26): 끄면 그 룸의 폰 알림만 안 온다(앱 안 알림은 그대로).
+ * null = 아직 이 기능이 없는 DB(마이그레이션 20261226040000 전): 화면은 스위치를 숨긴다
+ */
+const mockMuted = new Set<string>();
+export async function getRoomMuted(roomId: string): Promise<boolean | null> {
+  if (!REMOTE) return wait(mockMuted.has(roomId));
+  try {
+    return (await R.getMutedRooms()).includes(roomId);
+  } catch {
+    return null;
+  }
+}
+export async function setRoomMuted(roomId: string, on: boolean) {
+  if (REMOTE) return R.setRoomMuted(roomId, on);
+  if (on) mockMuted.add(roomId);
+  else mockMuted.delete(roomId);
+}
+
 export async function savePushSubscription(endpoint: string, p256dh: string, auth: string) {
   if (REMOTE) return R.pushSubscribe(endpoint, p256dh, auth);
 }

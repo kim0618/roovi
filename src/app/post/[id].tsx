@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { addComment, blockUser, deleteComment, deletePost, editPost, getPost, meId, now, setStoryPost, toggleReaction, useQuery, userById } from '@/data/api';
+import { addComment, blockUser, deleteComment, deletePost, editComment, editPost, getPost, markPostSeen, meId, now, setStoryPost, toggleReaction, useQuery, userById } from '@/data/api';
 import { formatAgo, formatTime, recordDateOf, shortLabel, weekdayOf } from '@/lib/day';
-import { Avatar, confirmAsk, ErrorBox, goBack, notify, Photo, Polaroid, PolaroidLine, Screen, Skeleton, paperOf, TextShot, TextShotInput, theme } from '@/ui/kit';
+import { AlignPicker, alignOf, Avatar, confirmAsk, ErrorBox, goBack, notify, Photo, Polaroid, PolaroidLine, Screen, Skeleton, paperOf, TextShot, TextShotInput, theme } from '@/ui/kit';
+import type { Align } from '@/data/types';
 import { Burst, DoubleTap, StretchDots } from '@/ui/motion';
 import { PhotoViewer } from '@/ui/PhotoViewer';
 import { useBackToClose } from '@/lib/backClose';
@@ -29,9 +30,25 @@ const DAY = 24 * 60 * 60 * 1000;
 export default function PostDetail() {
   const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   const q = useQuery(() => getPost(id), [id]);
+  // 사진을 열어 봤으면 그 사진의 새 사진·반응·댓글 알림은 읽음(푸시·룸에서 바로 들어와도, 12/26)
+  useEffect(() => {
+    if (q.data) void markPostSeen(id).catch(() => undefined);
+  }, [q.data, id]);
   const [text, setText] = useState('');
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState<string>();
+  // 고칠 때 고르는 정렬(12/26). 수정을 열 때 지금 정렬로 채운다
+  const [editAlign, setEditAlign] = useState<Align>('center');
+  // 고치는 중인 내 댓글(12/26)
+  const [cEdit, setCEdit] = useState<{ id: string; text: string }>();
+  const [cSaving, setCSaving] = useState(false);
+  // 답글 다는 중인 댓글(12/26 대댓글)
+  const [replyTo, setReplyTo] = useState<{ id: string; name: string }>();
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const startReply = (id: string, name: string) => {
+    setReplyTo({ id, name });
+    inputRef.current?.focus();
+  };
   const [saving, setSaving] = useState(false);
   const [zoom, setZoom] = useState(false);
   const closeMenu = useCallback(() => setMenu(false), []);
@@ -78,16 +95,90 @@ export default function PostDetail() {
     );
   const send = async () => {
     if (!text.trim()) return;
-    await addComment(post.id, text.trim());
+    await addComment(post.id, text.trim(), replyTo?.id);
     setText('');
+    setReplyTo(undefined);
+  };
+
+  const commentRow = (c: (typeof post.comments)[number], reply: boolean) => {
+          const u = userById(c.authorId);
+          return (
+            <View key={c.id} style={{ flexDirection: 'row', gap: 10, marginLeft: reply ? 38 : 0 }}>
+              <Avatar user={u} size={reply ? 22 : 28} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={st.cName}>
+                  {c.authorId === meId() ? '나' : u.name} <Text style={st.cTime}>{formatAgo(c.createdAt, now())}{c.edited ? ' · 수정됨' : ''}</Text>
+                </Text>
+                {cEdit?.id === c.id ? (
+                  // 12/26 이용자 의견 "댓글 수정": 그 자리에서 바로 고친다
+                  <View style={{ gap: 6 }}>
+                    <TextInput
+                      value={cEdit.text}
+                      onChangeText={(t) => setCEdit({ id: c.id, text: t })}
+                      maxLength={200}
+                      multiline
+                      autoFocus
+                      submitBehavior="blurAndSubmit"
+                      onSubmitEditing={saveComment}
+                      accessibilityLabel="댓글 수정"
+                      style={[st.cEditInput, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+                    />
+                    <View style={st.editRow}>
+                      <Text onPress={() => setCEdit(undefined)} accessibilityRole="button" style={st.editCancel}>
+                        취소
+                      </Text>
+                      <Text onPress={saveComment} accessibilityRole="button" style={[st.editSave, cSaving && { opacity: 0.5 }]}>
+                        {cSaving ? '저장하는 중…' : '저장'}
+                      </Text>
+                    </View>
+                  </View>
+                ) : (
+                  <>
+                    <Text style={st.cText}>{c.text}</Text>
+                    {/* 12/26 대댓글: 누르면 아래 입력 칸이 이 댓글에 답글을 단다(답글에 달아도 같은 원댓글 아래로) */}
+                    <Text onPress={() => startReply(c.id, c.authorId === meId() ? '나' : u.name)} accessibilityRole="button" style={st.cReply}>
+                      답글 달기
+                    </Text>
+                  </>
+                )}
+              </View>
+              {/* 내 댓글은 고치기(연필). 고치는 중엔 버튼을 숨긴다 */}
+              {c.authorId === meId() && cEdit?.id !== c.id && (
+                <Pressable onPress={() => setCEdit({ id: c.id, text: c.text })} hitSlop={6} accessibilityRole="button" accessibilityLabel="댓글 수정하기" style={st.cDel}>
+                  <Ionicons name="pencil-outline" size={16} color={theme.sub} />
+                </Pressable>
+              )}
+              {/* 12/26 이용자 의견 "댓글 삭제 필요": 시간 옆 흐린 글씨라 못 찾았다 → 줄 오른쪽 휴지통 버튼 */}
+              {(c.authorId === meId() || mine) && cEdit?.id !== c.id && (
+                <Pressable onPress={() => confirmAsk('댓글을 지울까요?', undefined, () => deleteComment(post.id, c.id), '삭제')} hitSlop={6} accessibilityRole="button" accessibilityLabel="댓글 삭제" style={st.cDel}>
+                  <Ionicons name="trash-outline" size={17} color={theme.sub} />
+                </Pressable>
+              )}
+            </View>
+          );
+  };
+
+  const saveComment = async () => {
+    if (cSaving || !cEdit || !post) return;
+    const before = post.comments.find((x) => x.id === cEdit.id)?.text;
+    if (cEdit.text.trim() === before) return setCEdit(undefined);
+    setCSaving(true);
+    try {
+      await editComment(post.id, cEdit.id, cEdit.text);
+      setCEdit(undefined);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '고치지 못했어요');
+    } finally {
+      setCSaving(false);
+    }
   };
 
   const saveEdit = async () => {
     if (saving || editing === undefined) return;
-    if (editing.trim() === post.message) return setEditing(undefined);
+    if (editing.trim() === post.message && editAlign === alignOf(post)) return setEditing(undefined);
     setSaving(true);
     try {
-      await editPost(post.id, editing);
+      await editPost(post.id, editing, editAlign);
       setEditing(undefined);
     } catch (e) {
       notify(e instanceof Error ? e.message : '고치지 못했어요');
@@ -113,11 +204,23 @@ export default function PostDetail() {
       }
       footer={
         editing !== undefined ? undefined : (
+        <View style={{ gap: 6 }}>
+        {replyTo && (
+          <View style={st.replyBar}>
+            <Text style={st.replyBarText} numberOfLines={1}>
+              {replyTo.name === '나' ? '내 댓글' : `${replyTo.name}님`}에게 답글 남기는 중
+            </Text>
+            <Pressable onPress={() => setReplyTo(undefined)} hitSlop={8} accessibilityRole="button" accessibilityLabel="답글 취소">
+              <Ionicons name="close" size={16} color={theme.sub} />
+            </Pressable>
+          </View>
+        )}
         <View style={st.inputRow}>
           <TextInput
+            ref={inputRef}
             value={text}
             onChangeText={(t) => setText(t.replace(/\n/g, ''))}
-            placeholder="댓글 남기기"
+            placeholder={replyTo ? '답글 남기기' : '댓글 남기기'}
             placeholderTextColor={theme.faint}
             maxLength={200}
             // 12/23 갤럭시 크롬: 한 줄 칸(input)이면 자판 위에 열쇠·카드·위치 줄이 하나 더 떠서 화면을 가렸다.
@@ -137,6 +240,7 @@ export default function PostDetail() {
           <Pressable onPress={send} disabled={!text.trim()} accessibilityRole="button" accessibilityLabel="보내기" style={[st.send, !text.trim() && { opacity: 0.35 }]}>
             <Ionicons name="arrow-up" size={18} color="#fff" />
           </Pressable>
+        </View>
         </View>
         )
       }
@@ -163,7 +267,10 @@ export default function PostDetail() {
                     }}
                   />
                 )}
-                <MenuItem close={dismissMenu} label="수정" icon="create-outline" onPress={() => setEditing(post.message)} />
+                <MenuItem close={dismissMenu} label="수정" icon="create-outline" onPress={() => {
+                  setEditAlign(alignOf(post));
+                  setEditing(post.message);
+                }} />
                 <MenuItem
                   close={dismissMenu}
                   label="삭제"
@@ -223,10 +330,10 @@ export default function PostDetail() {
           <View {...swipe.panHandlers} style={post.textOnly ? StyleSheet.absoluteFill : undefined}>
             {/* 글 카드 수정은 카드 안에서 바로(올리기 화면과 같은 칸) */}
             {post.textOnly && editing !== undefined ? (
-              <TextShotInput value={editing} onChange={setEditing} label="글 수정" placeholder="글을 적어 주세요" paper={post.paper} />
+              <TextShotInput value={editing} onChange={setEditing} label="글 수정" placeholder="글을 적어 주세요" paper={post.paper} align={editAlign} />
             ) : (
             <DoubleTap style={post.textOnly ? StyleSheet.absoluteFill : undefined} onDouble={() => !post.reactions.find((r) => r.emoji === '❤️')?.userIds.includes(meId()) && toggleReaction(post.id, '❤️')} onSingle={() => !post.textOnly && setZoom(true)} accessibilityLabel={post.textOnly ? '글 (두 번 누르면 좋아요)' : '사진 (한 번 누르면 크게 보기, 두 번 누르면 좋아요)'}>
-              {post.textOnly ? <TextShot text={post.message} paper={post.paper} /> : <Photo uri={post.photo} radius={0} />}
+              {post.textOnly ? <TextShot text={post.message} paper={post.paper} align={alignOf(post)} /> : <Photo uri={post.photo} radius={0} />}
             </DoubleTap>
             )}
             {dayPostIds.length > 1 && (
@@ -251,7 +358,7 @@ export default function PostDetail() {
           </View>
         }
         photoBg={post.textOnly ? paperOf(post.paper).bg : undefined}
-        caption={editing === undefined ? <PolaroidLine lines={3}>{post.textOnly ? ' ' : post.message}</PolaroidLine> : null}
+        caption={editing === undefined ? <PolaroidLine lines={3} align={alignOf(post)}>{post.textOnly ? ' ' : post.message}</PolaroidLine> : null}
       />
 
       {editing !== undefined ? (
@@ -266,10 +373,11 @@ export default function PostDetail() {
               maxLength={80}
               autoFocus
               accessibilityLabel="한 줄 수정"
-              style={[st.editInput, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+              style={[st.editInput, { textAlign: editAlign }, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
             />
           </View>
           )}
+          <AlignPicker value={editAlign} onChange={setEditAlign} />
           <View style={st.editRow}>
             {editing.length >= 64 && <Text style={st.cTime}>{editing.length}/80</Text>}
             <Text onPress={() => setEditing(undefined)} accessibilityRole="button" style={st.editCancel}>
@@ -321,25 +429,15 @@ export default function PostDetail() {
       {/* 댓글 */}
       <View style={{ gap: 14, marginTop: 6 }}>
         <Text style={st.section}>댓글 {post.comments.length}</Text>
-        {post.comments.map((c) => {
-          const u = userById(c.authorId);
-          return (
-            <View key={c.id} style={{ flexDirection: 'row', gap: 10 }}>
-              <Avatar user={u} size={28} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={st.cName}>
-                  {c.authorId === meId() ? '나' : u.name} <Text style={st.cTime}>{formatAgo(c.createdAt, now())}</Text>
-                  {(c.authorId === meId() || mine) && (
-                    <Text onPress={() => confirmAsk('댓글을 지울까요?', undefined, () => deleteComment(post.id, c.id), '삭제')} accessibilityRole="button" accessibilityLabel="댓글 삭제" style={st.cDel}>
-                      {'  '}삭제
-                    </Text>
-                  )}
-                </Text>
-                <Text style={st.cText}>{c.text}</Text>
-              </View>
+        {/* 원댓글 아래에 그 답글들을 들여 쓴다(12/26 대댓글, 한 단계만). 원댓글이 안 보이면(차단 등) 답글은 원댓글처럼 */}
+        {post.comments
+          .filter((c) => !c.parentId || !post.comments.some((x) => x.id === c.parentId))
+          .map((top) => (
+            <View key={top.id} style={{ gap: 12 }}>
+              {commentRow(top, false)}
+              {post.comments.filter((r) => r.parentId === top.id).map((r) => commentRow(r, true))}
             </View>
-          );
-        })}
+          ))}
       </View>
     </Screen>
   );
@@ -360,7 +458,7 @@ function MenuItem({ label, icon, danger, onPress, close }: { close: (after?: () 
 
 const st = StyleSheet.create({
   sheetTitle: { color: theme.text, fontSize: 16, fontWeight: '700', textAlign: 'center', marginBottom: 2 },
-  cDel: { color: theme.faint, fontSize: 12, fontWeight: '400' },
+  cDel: { width: 32, height: 32, marginTop: -4, marginRight: -6, alignItems: 'center', justifyContent: 'center' },
   menu: { position: 'absolute', top: 6, right: 16, width: 200, borderRadius: 14, overflow: 'hidden', backgroundColor: theme.dark ? '#232227' : theme.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.line },
   menuItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 46, paddingHorizontal: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line },
   menuText: { color: theme.text, fontSize: 15 },
@@ -376,6 +474,10 @@ const st = StyleSheet.create({
   sideBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
   editBox: { borderRadius: 14, backgroundColor: theme.fill, paddingHorizontal: 14, height: 46, justifyContent: 'center' },
   editInput: { color: theme.text, fontSize: 16, paddingVertical: 0, height: 44 },
+  cReply: { color: theme.faint, fontSize: 12, fontWeight: '600', marginTop: 2, alignSelf: 'flex-start' },
+  replyBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 },
+  replyBarText: { flex: 1, color: theme.sub, fontSize: 12 },
+  cEditInput: { color: theme.text, fontSize: 14, lineHeight: 20, minHeight: 40, borderRadius: 10, backgroundColor: theme.fill, paddingHorizontal: 10, paddingVertical: 8 },
   editRow: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 18 },
   editCancel: { color: theme.sub, fontSize: 14, fontWeight: '600' },
   editSave: { color: theme.primaryText, fontSize: 14, fontWeight: '700' },
@@ -383,7 +485,7 @@ const st = StyleSheet.create({
   reactorText: { color: theme.sub, fontSize: 13, flexShrink: 1 },
   emojis: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 },
   emoji: { alignItems: 'center', width: 44, gap: 1 },
-  emojiCount: { color: theme.sub, fontSize: 11, fontWeight: '600' },
+  emojiCount: { color: theme.sub, fontSize: 11, fontWeight: '600', textAlign: 'center' },
   underline: { width: 18, height: 2, borderRadius: 1, backgroundColor: 'transparent', marginTop: 2 },
   section: { color: theme.sub, fontSize: 13, fontWeight: '700' },
   cName: { color: theme.text, fontSize: 14, fontWeight: '700' },

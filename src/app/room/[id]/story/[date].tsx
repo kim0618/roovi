@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getStory, markStorySaved, meId, useQuery } from '@/data/api';
 import { formatTime, shortLabel, weekdayOf } from '@/lib/day';
-import { ErrorBox, goBack, Loading, notify, Screen, TextShot, theme } from '@/ui/kit';
+import { ErrorBox, goBack, Loading, notify, Screen, TextShot, theme, webSafeBottom } from '@/ui/kit';
 import { StoryCanvas } from '@/ui/StoryCanvas';
 import { fileName, savePhoto, saveStoryImage, saveZip, tellSaved } from '@/lib/save';
 
@@ -75,7 +75,7 @@ export default function Story() {
               // 글만 올린 사람 장: 검은 바탕 가운데 글 카드(사진 장과 같은 크기 느낌으로 4:5)
               <View style={st.center}>
                 <View style={{ width: Math.min(size.w * 0.82, (size.h - 260) * 0.8), aspectRatio: 0.8, borderRadius: 4, overflow: 'hidden' }}>
-                  <TextShot text={member.pick.message} paper={member.pick.paper} />
+                  <TextShot text={member.pick.message} paper={member.pick.paper} align={member.pick.align} />
                 </View>
               </View>
             ) : member ? (
@@ -89,7 +89,7 @@ export default function Story() {
                 // 모음 장은 위 머리줄(약 80)과 아래 설명·버튼(약 130) 사이에 들어가게: 저장 이미지의 룸 이름·roovi가 가리지 않도록
                 <View style={[st.center, { paddingTop: 80, paddingBottom: 130 }]}>
                   <View style={{ width: Math.min(size.w - 24, (size.h - 80 - 130) * (9 / 16)) }}>
-                    <StoryCanvas entries={s.entries.map((e) => ({ id: e.user.id, name: nameOf(e.user.id, e.user.name), photo: e.pick.photo, ...(e.pick.textOnly ? { text: e.pick.message, paper: e.pick.paper } : {}) }))} roomName={s.room.name} date={date} preview />
+                    <StoryCanvas entries={s.entries.map((e) => ({ id: e.user.id, name: nameOf(e.user.id, e.user.name), photo: e.pick.photo, ...(e.pick.textOnly ? { text: e.pick.message, paper: e.pick.paper, align: e.pick.align } : {}) }))} roomName={s.room.name} date={date} preview />
                   </View>
                 </View>
               )
@@ -131,7 +131,8 @@ export default function Story() {
       {/* 아래: 지금 장 설명 + 저장 */}
       {/* 아래 그늘은 사진 위 글씨용. 글 카드 장은 바탕이 검어서 필요 없고 종이를 더럽힌다 */}
       {!member?.pick.textOnly && <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.75)']} style={st.bottomShade} pointerEvents="none" />}
-      <SafeAreaView edges={['bottom']} style={st.bottom} pointerEvents="box-none">
+      {/* 웹은 맨 아래에 홈 바 높이(env)만큼 빈 칸(12/26 아이폰: 아래 버튼이 홈 바에 겹침). SafeAreaView에 여백을 직접 주면 자기 계산값으로 덮는다 */}
+      <SafeAreaView edges={Platform.OS === 'web' ? [] : ['bottom']} style={st.bottom} pointerEvents="box-none">
         <View style={{ gap: 4 }} pointerEvents="none">
           {member ? (
             <>
@@ -163,7 +164,7 @@ export default function Story() {
                 ? await savePhoto(member.pick.photo, fileName('roovi', s.room.name, date, member.user.name))
                 : await saveStoryImage(
                     // 12/22 밖으로 나가는 이미지·파일 이름에는 "나" 대신 실제 이름(친구에게 보내도 누군지 알게). 앱 화면은 "나" 그대로
-                    s.entries.map((e) => ({ id: e.user.id, name: e.user.name, photo: e.pick.photo, ...(e.pick.textOnly ? { text: e.pick.message, paper: e.pick.paper } : {}) })),
+                    s.entries.map((e) => ({ id: e.user.id, name: e.user.name, photo: e.pick.photo, ...(e.pick.textOnly ? { text: e.pick.message, paper: e.pick.paper, align: e.pick.align } : {}) })),
                     s.room.name,
                     date,
                     fileName('roovi', s.room.name, date, 'STORY'),
@@ -176,6 +177,7 @@ export default function Story() {
           </Pressable>
           )}
         </View>
+        {Platform.OS === 'web' && <View style={{ height: webSafeBottom(0), marginTop: -14 }} pointerEvents="none" />}
       </SafeAreaView>
     </View>
   );

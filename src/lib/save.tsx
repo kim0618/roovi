@@ -5,6 +5,7 @@
 import { useEffect, useRef } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 
+import type { Align } from "@/data/types";
 import { shortLabel, weekdayOf } from "@/lib/day";
 import { closeSheet, showSheet } from "@/lib/overlay";
 import { saveToLibrary } from "@/lib/saveNative";
@@ -23,7 +24,7 @@ export function tellSaved(r: SaveResult, savedMessage: string) {
 }
 
 /** text: 글만 올린 사람(12/24), 사진 칸에 손글씨로 그린다 */
-export type StoryImageEntry = { id: string; name: string; photo: string; text?: string; paper?: number };
+export type StoryImageEntry = { id: string; name: string; photo: string; text?: string; paper?: number; align?: Align };
 
 const web = Platform.OS === "web" && typeof document !== "undefined";
 const app = Platform.OS !== "web";
@@ -404,16 +405,18 @@ export async function saveStoryImage(
         const photoH = side * PHOTO_H;
         const img = imgs[i];
         if (!img) {
-          // 글 카드: 화면의 TextShot과 같은 종이색·크기 규칙(칸 폭 240 기준), 가운데 맞춤
+          // 글 카드: 화면의 TextShot과 같은 종이색·크기 규칙(칸 폭 240 기준), 정렬도 화면과 같게(12/26, 없으면 가운데)
           const pp = paperOf(e.paper);
           g.fillStyle = pp.bg;
           g.fillRect(card.pad, card.pad, side, photoH);
           const text = e.text ?? "";
           const size = textShotSize(text) * (side / 240);
           g.font = `${size}px "${HAND}"`;
-          g.textAlign = "center";
+          const al = e.align ?? "center";
+          g.textAlign = al;
           g.textBaseline = "middle";
-          const lines = wrap(g, text, side - 44 * (side / 240));
+          const inner = side - 44 * (side / 240);
+          const lines = wrap(g, text, inner);
           const lh = size * 1.3;
           const top = card.pad + photoH / 2 - ((lines.length - 1) * lh) / 2;
           if (pp.rule) {
@@ -433,7 +436,8 @@ export async function saveStoryImage(
             g.restore();
           }
           g.fillStyle = pp.ink;
-          lines.forEach((l, j) => g.fillText(l, card.pad + side / 2, top + j * lh));
+          const x = al === "left" ? card.pad + (side - inner) / 2 : al === "right" ? card.pad + (side + inner) / 2 : card.pad + side / 2;
+          lines.forEach((l, j) => g.fillText(l, x, top + j * lh));
           g.textAlign = "left";
         } else {
         // 4:5로 가운데를 잘라 넣는다(화면의 contentFit cover와 같게)

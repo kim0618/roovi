@@ -1,12 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { TabList, TabSlot, Tabs, TabTrigger, type TabTriggerSlotProps } from 'expo-router/ui';
 import { type ComponentProps, useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View, type PressableProps } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, type PressableProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { savePushSubscription, useUnreadCount, useUploadLock } from '@/data/api';
 import { syncPush } from '@/lib/push';
-import { theme } from '@/ui/kit';
+import { theme, webSafeBottom } from '@/ui/kit';
 import { openUploadSheet } from '@/lib/startUpload';
 import { emitTabTop } from '@/ui/pull';
 
@@ -24,7 +24,8 @@ export default function TabsLayout() {
   return (
     <Tabs>
       <TabSlot style={{ flex: 1 }} />
-      <TabList style={[st.bar, { paddingBottom: Math.max(insets.bottom, 6) }]}>
+      {/* 12/26 아이폰: 웹은 홈 바 높이를 브라우저가 직접(env) 계산해 띄운다. JS로 잰 값이 0이면 탭이 홈 바에 겹쳐 잘 안 눌렸다 */}
+      <TabList style={[st.bar, { paddingBottom: Platform.OS === 'web' ? webSafeBottom(6) : Math.max(insets.bottom, 6) }]}>
         <TabTrigger name="rooms" href="/rooms" asChild>
           <TabButton tab="rooms" label="ROOMS" a11y="룸" icon="albums" />
         </TabTrigger>

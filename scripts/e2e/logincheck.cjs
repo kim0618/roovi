@@ -1,5 +1,5 @@
 const { chromium } = require(process.env.PW_CORE || 'playwright-core');
-const OUT = process.argv[2]; const B = 'http://localhost:8095'; const log = [];
+const OUT = process.argv[2]; const B = process.env.E2E_URL || 'http://localhost:8095'; const log = [];
 const ok = (n, c, x='') => log.push(`${c ? 'PASS' : 'FAIL'} ${n}${x ? ' :: ' + x : ''}`);
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'] });

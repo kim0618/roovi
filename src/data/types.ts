@@ -11,8 +11,10 @@ export type User = {
 export type Membership = {
   userId: string;
   joinedAt: number;
-  /** 초대 링크의 "오늘 기록도 보여 주기"로 들어왔는지 */
+  /** 초대 링크의 "오늘 기록도 보여 주기"로 들어왔는지 (12/26부터 처음 들어오는 사람에게는 의미 없음) */
   includeJoinDay: boolean;
+  /** 이 시각 이후 사진이 보인다(서버 room_members.visible_from). 처음 들어온 사람은 룸 만든 시각, 다시 들어온 사람은 다시 들어온 시각. 없으면 룸 만든 시각 */
+  visibleFrom?: number;
 };
 
 export type Room = {
@@ -27,7 +29,8 @@ export type Room = {
 
 export type Reaction = { emoji: string; userIds: string[] };
 
-export type Comment = { id: string; authorId: string; text: string; createdAt: number };
+/** edited: 쓴 사람이 고친 댓글(12/26, 화면에 "수정됨"). parentId: 답글이면 원댓글(12/26, 한 단계만) */
+export type Comment = { id: string; authorId: string; text: string; createdAt: number; edited?: boolean; parentId?: string };
 
 export type Post = {
   id: string;
@@ -46,7 +49,12 @@ export type Post = {
   textOnly?: boolean;
   /** 글 카드 종이 번호(0~5, kit TEXT_PAPERS). 사진이면 없음 */
   paper?: number;
+  /** 글 정렬(12/26). 없으면 그 전에 올린 것: 글 카드 가운데, 사진 밑 한 줄 왼쪽(kit alignOf) */
+  align?: Align;
 };
+
+/** 글 정렬. DB posts.text_align 번호 0·1·2 순서와 같다 */
+export type Align = 'left' | 'center' | 'right';
 
 export type Invite = {
   token: string;

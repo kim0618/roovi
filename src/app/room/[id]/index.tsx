@@ -5,10 +5,10 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getRoom, markRoomSeen, meId, now, storyPickOf, useQuery, useUploadLock, type RoomDay, type RoomDetail } from '@/data/api';
+import { getRoom, markRoomAlertsSeen, markRoomSeen, meId, now, storyPickOf, useQuery, useUploadLock, type RoomDay, type RoomDetail } from '@/data/api';
 import type { Post } from '@/data/types';
 import { DAY, dayNumber, dayStartOf, dayTitle, formatExpiry, isLastDay, weekdayOf } from '@/lib/day';
-import { Avatar, BackBtn, Collage, ErrorBox, HAND_FONT, POLA_PHOTO_H, shotOf, Skeleton, T, theme } from '@/ui/kit';
+import { Avatar, BackBtn, Collage, ErrorBox, HAND_FONT, notify, POLA_PHOTO_H, shotOf, Skeleton, T, theme } from '@/ui/kit';
 import { PostCard } from '@/ui/PostCard';
 import { openUploadSheet } from '@/lib/startUpload';
 import { Sand } from '@/ui/motion';
@@ -53,6 +53,10 @@ export default function RoomScreen() {
   };
 
   useEffect(() => markRoomSeen(id), [id]);
+  // 룸을 열어 봤으면 그 룸의 새 사진·입장 알림은 읽음(푸시로 바로 들어와도). 새로 불러올 때마다 확인하지만 안 읽은 게 없으면 서버를 안 부른다
+  useEffect(() => {
+    if (q.data) void markRoomAlertsSeen(id, date).catch(() => undefined);
+  }, [q.data, id, date]);
 
   useEffect(() => {
     if (date && q.data) setTimeout(() => jump(date), 300);
@@ -152,14 +156,24 @@ function MemberStrip({ d, roomId }: { d: RoomDetail; roomId: string }) {
   return (
     <View style={st.members}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: 16 }}>
-        {d.members.map((m) => (
-          <View key={m.user.id} style={{ alignItems: 'center', gap: 4, width: 52 }}>
-            <Avatar user={m.user} size={40} ring={m.postedToday ? 'filled' : 'empty'} />
-            <T small sub={!m.postedToday} numberOfLines={1}>
-              {m.user.id === meId() ? '나' : m.user.name}
-            </T>
-          </View>
-        ))}
+        {/* 12/26 얼굴을 누르면 그 사람이 이 룸에 올린 최근 7일을 스토리처럼(member/[uid]). 올린 게 없으면 알림 한 줄 */}
+        {d.members.map((m) => {
+          const has = d.days.some((day) => day.posts.some((p) => p.authorId === m.user.id));
+          const label = m.user.id === meId() ? '나' : m.user.name;
+          return (
+            <Pressable
+              key={m.user.id}
+              onPress={() => (has ? pushOnce(`/room/${roomId}/member/${m.user.id}`) : notify(`${label === '나' ? '내가' : `${label}님이`} 최근 7일 동안 올린 사진이 없어요`))}
+              accessibilityRole="button"
+              accessibilityLabel={`${label} 스토리`}
+              style={{ alignItems: 'center', gap: 4, width: 52 }}>
+              <Avatar user={m.user} size={40} ring={m.postedToday ? 'filled' : 'empty'} />
+              <T small sub={!m.postedToday} numberOfLines={1}>
+                {label}
+              </T>
+            </Pressable>
+          );
+        })}
         {/* 멤버 줄 끝 = 초대 (점선 동그라미) */}
         <Pressable onPress={() => pushOnce(`/room/${roomId}/invite`)} accessibilityRole="button" accessibilityLabel="초대" style={{ alignItems: 'center', gap: 4, width: 52 }}>
           <View style={st.inviteBubble}>

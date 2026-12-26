@@ -120,8 +120,9 @@ try {
   ok('멤버는 초대 목록(해시 제외)을 본다', (await rows(B, 'select id, uses from public.invites where room_id = $1', [R1])).length === 1);
 
   // ---------- 볼 수 있는 범위 ----------
-  ok('B는 들어오기 전 사진을 못 본다', !(await seePosts(B, R1)).includes(p0));
-  ok('B는 들어오기 전 사진 파일도 못 받는다', (await canView(B, p0)) === null);
+  // 12/26: 처음 들어온 사람은 룸에 남은 기록(최근 7일) 전체를 본다
+  ok('B는 들어오기 전 사진도 본다', (await seePosts(B, R1)).includes(p0));
+  ok('B는 들어오기 전 사진 파일도 받는다', (await canView(B, p0)) !== null);
   ok('A는 자기 사진을 본다', (await seePosts(A, R1)).includes(p0) && (await canView(A, p0)) !== null);
   await setNow(kst(12, 10, 16));
   const p1 = (await upload(A, [R1], '오후')).posts[0];
@@ -146,7 +147,7 @@ try {
   await setNow(kst(12, 9, 20));
   const pYesterday = (await upload(A, [R1], '전날')).posts[0];
   await setNow(kst(12, 10, 17, 30));
-  ok('오늘 사진도 보여 주기여도 전날 사진은 안 보인다', !(await seePosts(T, R1)).includes(pYesterday));
+  ok('룸이 생기기 전 시각의 사진은 안 보인다(visible_from = 룸 만든 시각)', !(await seePosts(T, R1)).includes(pYesterday));
   await rejects('1회용 링크 두 번째 사용 거부', async () => join(await newUser('늦음'), tokToday), /invite_used_up/);
 
   // ---------- 기록일 경계 (01-plan 3절 표) ----------
@@ -197,10 +198,42 @@ try {
   await rejects('목록에 없는 이모지 거부', () => as(B, "insert into public.reactions (post_id, emoji) values ($1, '💩')", [p2]), /check constraint/);
   await rejects('C는 반응 못 남김', () => as(C, "insert into public.reactions (post_id, emoji) values ($1, '❤️')", [p2]), /row-level security/);
   const cmt = (await one(A, 'select id from public.comments where post_id = $1', [p2])).id;
+  // 댓글 고치기 (12/26)
+  {
+    const body = async () => (await one(A, 'select body, edited_at from public.comments where id = $1', [cmt]));
+    ok('[댓글 수정] 처음엔 수정 표시 없음', (await body()).edited_at === null);
+    await as(B, 'select public.edit_comment($1, $2)', [cmt, '  진짜 맛있겠다  ']);
+    const b1 = await body();
+    ok('[댓글 수정] 쓴 사람이 고치면 바뀌고(앞뒤 공백 지움) 고친 시각이 남는다', b1.body === '진짜 맛있겠다' && b1.edited_at !== null, JSON.stringify(b1));
+    await rejects('[댓글 수정] 사진 주인도 남의 댓글은 못 고친다', () => as(A, 'select public.edit_comment($1, $2)', [cmt, '주인']), /not_allowed/);
+    await rejects('[댓글 수정] 다른 룸 사람 거부', () => as(C, 'select public.edit_comment($1, $2)', [cmt, 'x']), /not_allowed/);
+    await rejects('[댓글 수정] 없는 댓글도 같은 거부', () => as(B, 'select public.edit_comment($1, $2)', [randomUUID(), 'x']), /not_allowed/);
+    await rejects('[댓글 수정] 빈 글 거부', () => as(B, 'select public.edit_comment($1, $2)', [cmt, '   ']), /empty/);
+    await rejects('[댓글 수정] 201자 거부', () => as(B, 'select public.edit_comment($1, $2)', [cmt, 'ㄱ'.repeat(201)]), /too_long/);
+    await rejects('[댓글 수정] 표 직접 고치기 거부', () => as(B, "update public.comments set body = 'x' where id = $1", [cmt]), /permission denied/);
+    ok('[댓글 수정] 거부된 시도는 글을 안 바꾼다', (await body()).body === '진짜 맛있겠다');
+  }
   const delByC = await as(C, 'delete from public.comments where id = $1', [cmt]);
   ok('C는 남의 댓글을 못 지운다', delByC.rowCount === 0);
   const delByOwner = await as(A, 'delete from public.comments where id = $1', [cmt]);
   ok('사진 주인은 남의 댓글을 지울 수 있다', delByOwner.rowCount === 1);
+  // 대댓글 (12/26)
+  {
+    const note = async (u) => (await su("select count(*)::int n from public.notifications where user_id = $1 and kind = 'comment' and post_id = $2", [u.id, p2])).rows[0].n;
+    const top = (await one(B, "insert into public.comments (post_id, body) values ($1, 'B 원댓글') returning id", [p2])).id;
+    const bBefore = await note(B);
+    const r1 = (await one(A, "insert into public.comments (post_id, body, parent_id) values ($1, 'A 답글', $2) returning id, parent_id", [p2, top]));
+    ok('[답글] 원댓글 아래 답글', r1.parent_id === top);
+    ok('[답글] 원댓글 쓴 사람에게 알림', (await note(B)) === bBefore + 1);
+    const r2 = (await one(B, "insert into public.comments (post_id, body, parent_id) values ($1, 'B 답글의 답글', $2) returning id, parent_id", [p2, r1.id]));
+    ok('[답글] 답글에 단 답글은 같은 원댓글 아래로(한 단계)', r2.parent_id === top);
+    ok('[답글] 내 원댓글에 내가 단 답글은 나에게 알림 없음', (await note(B)) === bBefore + 1);
+    const other = (await upload(A, [R1], '다른 사진')).posts[0];
+    await rejects('[답글] 다른 사진의 댓글을 원댓글로 못 씀', () => as(B, "insert into public.comments (post_id, body, parent_id) values ($1, 'x', $2)", [other, top]), /bad_parent/);
+    await rejects('[답글] 남의 룸 사진 답글 거부', () => as(C, "insert into public.comments (post_id, body, parent_id) values ($1, 'x', $2)", [p2, top]), /row-level security/);
+    await as(B, 'delete from public.comments where id = $1', [top]);
+    ok('[답글] 원댓글을 지우면 답글도 같이', (await su('select count(*)::int n from public.comments where parent_id = $1 or id = $1', [top])).rows[0].n === 0);
+  }
   const notes = await rows(A, 'select kind from public.notifications where post_id = $1', [p2]);
   ok('A에게 반응·댓글 알림', notes.some((n) => n.kind === 'reaction') && notes.some((n) => n.kind === 'comment'), JSON.stringify(notes));
   ok('B에게 새 사진 알림', (await rows(B, "select id from public.notifications where kind = 'new_post' and post_id = $1", [p2])).length === 1);
@@ -266,6 +299,32 @@ try {
     ok('[글] 다 지우면 지울 파일 없이 바로 지움 끝', st === 'purged' || st === undefined, String(st));
     const keys = (await rows('service', 'select * from public.run_maintenance()')).map((x) => x.r2_key);
     ok('[글] 정리 작업이 빈 파일 경로를 돌려주지 않음', !keys.includes(null));
+  }
+
+  // ---------- 글 정렬 (12/26) ----------
+  {
+    const al = async (id) => (await one(U, 'select text_align from public.posts where id = $1', [id])).text_align;
+    // 사진: 자리 잡을 때 고른 정렬이 게시물로 옮겨진다
+    const r = await one(U, 'select * from public.reserve_upload($1, $2, $3::smallint)', [[RU, RU2], '가운데 한 줄', 1]);
+    const pids = (await rows('service', 'select public.complete_upload($1, $2) as id', [r.image_id, 1000])).map((x) => x.id);
+    ok('[정렬] 사진 두 룸 모두 고른 정렬(가운데)', pids.length === 2 && (await al(pids[0])) === 1 && (await al(pids[1])) === 1);
+    const r0 = await one(U, 'select * from public.reserve_upload($1, $2)', [[RU], '옛 앱']);
+    const [p0] = (await rows('service', 'select public.complete_upload($1, $2) as id', [r0.image_id, 1000])).map((x) => x.id);
+    ok('[정렬] 정렬 없이 부르는 옛 앱은 null(예전 모양)', (await al(p0)) === null);
+    await rejects('[정렬] 없는 정렬 번호 거부(사진)', () => as(U, 'select * from public.reserve_upload($1, $2, $3::smallint)', [[RU], '', 3]), /bad_align/);
+    // 글 카드
+    const [t1] = (await rows(U, 'select public.create_text_post($1, $2, $3::smallint, $4::smallint) as id', [[RU], '왼쪽 글', 2, 0])).map((x) => x.id);
+    ok('[정렬] 글 카드 고른 정렬(왼쪽)·종이 같이 저장', (await al(t1)) === 0 && (await one(U, 'select paper from public.posts where id = $1', [t1])).paper === 2);
+    await rejects('[정렬] 없는 정렬 번호 거부(글)', () => as(U, 'select public.create_text_post($1, $2, $3::smallint, $4::smallint)', [[RU], '글', 0, -1]), /bad_align/);
+    // 고치기
+    await as(U, 'select public.edit_post($1, $2, $3::smallint)', [t1, '오른쪽으로', 2]);
+    ok('[정렬] 고치면서 정렬 바꾸기', (await al(t1)) === 2);
+    await as(U, 'select public.edit_post($1, $2)', [t1, '글만 고침']);
+    ok('[정렬] 정렬 없이 고치면(옛 앱) 정렬은 그대로', (await al(t1)) === 2);
+    await rejects('[정렬] 남의 글 정렬 바꾸기 거부', () => as(C, 'select public.edit_post($1, $2, $3::smallint)', [t1, '남', 1]), /not_allowed/);
+    await rejects('[정렬] 글 카드를 빈 글로 고치기는 여전히 거부', () => as(U, 'select public.edit_post($1, $2, $3::smallint)', [t1, '', 1]), /message_required/);
+    await rejects('[정렬] 정렬 칸 직접 고치기 거부', () => as(U, 'update public.posts set text_align = 1 where id = $1', [t1]), /permission denied/);
+    for (const id of [...pids, p0, t1]) await as(U, 'select public.delete_post($1)', [id]);
   }
 
   // ---------- 룸 개수 (동시 요청) ----------
@@ -675,7 +734,10 @@ try {
   await setNow(kst(12, 28, 14));
   const J10 = await newUser('나중옴');
   await join(J10, await invite(H, RJ));
-  ok('[검증10] 볼 수 없는 사진만 쓴 사람의 프로필은 안 보임', (await rows(J10, 'select id from public.profiles where id = $1', [I10.id])).length === 0);
+  // 12/26: 나중에 들어온 사람도 룸 기록을 보므로, 나간 사람이 남긴 사진과 그 이름은 보인다
+  ok('[검증10] 나간 사람이 남긴 사진은 나중에 들어온 사람도 본다', (await rows(J10, 'select id from public.profiles where id = $1', [I10.id])).length === 1);
+  const K10 = await newUser('남남');
+  ok('[검증10] 룸이 다른 사람은 그 프로필을 못 본다', (await rows(K10, 'select id from public.profiles where id = $1', [I10.id])).length === 0);
 
   // 11. 남의 룸 멤버 여부 알아내기
   const Z = await newUser('엿보기');
@@ -901,6 +963,26 @@ try {
   await as(P1, "insert into public.reactions (post_id, emoji) values ($1, '❤️')", [p2post]);
   ok('[푸시] 반응·댓글을 끄면 안 보냄', (await rows('service', 'select * from public.push_pending()')).length === 0);
   await as(P2, 'select public.set_notify_prefs(true, true, true)');
+  // 룸마다 알림 끄기 (12/26)
+  {
+    await as(P2, 'select public.set_room_muted($1, true)', [PR]);
+    ok('[룸 알림] 끈 룸 목록', JSON.stringify((await one(P2, 'select public.get_muted_rooms() as v')).v) === JSON.stringify([PR]));
+    ok('[룸 알림] 남이 끈 건 내 목록에 없음', (await one(P1, 'select public.get_muted_rooms() as v')).v.length === 0);
+    await rejects('[룸 알림] 끈 표는 API로 못 읽음', () => as(P2, 'select * from private.room_mutes'), /permission denied/);
+    await rejects('[룸 알림] 멤버 아닌 룸은 못 끔', () => as(C, 'select public.set_room_muted($1, true)', [PR]), /not_member/);
+    const before = (await su("select count(*)::int n from public.notifications where user_id = $1 and kind = 'new_post'", [P2.id])).rows[0].n;
+    await upload(P1, [PR], '끈 룸');
+    ok('[룸 알림] 끈 룸은 폰 알림을 안 보냄', !(await rows('service', 'select * from public.push_pending()')).some((x) => x.user_id === P2.id));
+    ok('[룸 알림] 앱 안 알림은 그대로 쌓임', (await su("select count(*)::int n from public.notifications where user_id = $1 and kind = 'new_post'", [P2.id])).rows[0].n === before + 1);
+    await as(P2, 'select public.set_room_muted($1, false)', [PR]);
+    await upload(P1, [PR], '다시 켬');
+    ok('[룸 알림] 다시 켜면 보냄', (await rows('service', 'select * from public.push_pending()')).some((x) => x.user_id === P2.id));
+    await as(P3, 'select public.set_room_muted($1, true)', [PR]);
+    await as(P3, 'select public.leave_room($1)', [PR]);
+    ok('[룸 알림] 룸을 나가면 끈 기록도 지워짐', (await su('select count(*)::int n from private.room_mutes where user_id = $1', [P3.id])).rows[0].n === 0);
+    await join(P3, await invite(P1, PR));
+    await rows('service', 'select * from public.push_pending()');
+  }
   await upload(P3, [PR], '');
   await setNow(kst(12, 28, 11));
   ok('[푸시] 30분 넘게 묵은 알림은 안 보냄', (await rows('service', 'select * from public.push_pending()')).length === 0);
@@ -1095,7 +1177,7 @@ try {
     await rejects('[STORY 고르기] 사라진 사진은 못 고름', () => as(P, 'select public.set_story_post($1)', [a1]), /not_allowed/);
   }
 
-  // 12/22 반응: 하트는 따로, 이모지는 한 사람이 사진 하나에 하나(다른 이모지를 누르면 바꿔 끼움)
+  // 반응: 하트는 따로(12/22), 이모지는 여러 개 같이(12/26, 전엔 하나만 바꿔 끼움)
   {
     await setNow('2027-01-09T15:00:00+09:00');
     const P = await newUser('올린사람');
@@ -1109,13 +1191,16 @@ try {
     await add('😂');
     ok('[반응] 하트와 이모지는 같이 남음', JSON.stringify(await mine()) === JSON.stringify(['❤️', '😂'].sort()));
     await add('🎉');
-    ok('[반응] 다른 이모지는 바꿔 끼움(하트는 그대로)', JSON.stringify(await mine()) === JSON.stringify(['❤️', '🎉'].sort()));
+    ok('[반응] 다른 이모지를 눌러도 앞의 것이 남아 여러 개(12/26)', JSON.stringify(await mine()) === JSON.stringify(['❤️', '😂', '🎉'].sort()));
+    await as(Q, "delete from public.reactions where post_id = $1 and emoji = '😂'", [pid]);
+    ok('[반응] 이모지 하나만 빼면 나머지는 그대로', JSON.stringify(await mine()) === JSON.stringify(['❤️', '🎉'].sort()));
     await as(Q, "delete from public.reactions where post_id = $1 and emoji = '❤️'", [pid]);
     ok('[반응] 하트만 빼면 이모지는 그대로', JSON.stringify(await mine()) === JSON.stringify(['🎉']));
     await add('❤️');
-    ok('[반응] 하트를 다시 눌러도 이모지는 그대로', JSON.stringify(await mine()) === JSON.stringify(['❤️', '🎉'].sort()));
+    for (const e of ['😂', '😮', '😢', '👍']) await add(e);
+    ok('[반응] 목록 6개를 모두 남길 수 있다', (await mine()).length === 6);
     await as(P, "insert into public.reactions (post_id, emoji) values ($1, '👍')", [pid]);
-    ok('[반응] 다른 사람 반응은 그대로', (await rows('service', 'select 1 from public.reactions where post_id = $1', [pid])).length === 3);
+    ok('[반응] 다른 사람 반응은 그대로', (await rows('service', 'select 1 from public.reactions where post_id = $1', [pid])).length === 7);
     await rejects('[반응] 같은 이모지 두 번은 거부', () => add('🎉'), /duplicate key/);
     ok('[반응] 알림은 하나', (await rows(P, "select id from public.notifications where kind = 'reaction' and post_id = $1", [pid])).length === 1);
   }

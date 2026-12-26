@@ -18,7 +18,7 @@ const ok = (name, cond, extra = '') => log.push(`${cond ? 'PASS' : 'FAIL'} ${nam
   const back = async () => { await lab('뒤로').click(); await wait(900); };
   const step = async (name, fn) => { try { await fn(); } catch (e) { ok(name, false, e.message.split('\n')[0]); } };
 
-  await page.goto('http://localhost:8095/rooms'); await wait(2500);
+  await page.goto((process.env.E2E_URL || 'http://localhost:8095') + '/rooms'); await wait(2500);
 
   await step('새 사진 뱃지', async () => {
     ok('홈에 새 사진 2', await txt('새 사진 2').isVisible());
@@ -35,7 +35,8 @@ const ok = (name, cond, extra = '') => log.push(`${cond ? 'PASS' : 'FAIL'} ${nam
     ok('알림 누르면 그 사진으로', page.url().includes('/post/p25'), page.url());
     await back();
     const after = await badge();
-    ok('누른 알림 하나만 읽음', Number(after) === Number(before) - 1, `${before}→${after}`);
+    // 12/23부터 알림 탭을 열면 배지는 0(본 것으로 침). 12/26부터 사진·룸을 직접 열어도 그 알림은 읽음
+    ok('알림 탭을 열면 배지 0', Number(before) > 0 && Number(after || 0) === 0, `${before}→${after}`);
     await page.getByText(/소라님이 내 사진에/).locator('visible=true').first().click(); await wait(1500);
     ok('반응 알림은 그 사진으로', page.url().includes('/post/p15'), page.url());
     await back();

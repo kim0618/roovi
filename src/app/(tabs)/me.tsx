@@ -41,6 +41,13 @@ async function shareRoovi() {
   notify(copied ? '주소를 복사했어요' : '복사하지 못했어요. 다시 눌러 주세요');
 }
 
+/** 나의 일주일 칸 순서: 오늘(올렸든 안 올렸든) + 지난 6일 중 올린 날만, 최신이 왼쪽 */
+function packWeek<T extends { post?: unknown }>(days?: T[]): T[] {
+  if (!days?.length) return [];
+  const today = days[days.length - 1];
+  return [today, ...days.slice(0, -1).filter((d) => d.post).reverse()];
+}
+
 export default function Me() {
   const q = useQuery(getMe);
   const week = useQuery(getMyWeek);
@@ -62,8 +69,10 @@ export default function Me() {
       <View style={{ gap: 10 }}>
         <Text style={st.section}>나의 일주일</Text>
         <View style={st.week}>
-          {week.data?.map((d, i) => {
-            const today = i === week.data!.length - 1;
+          {/* 12/26 이용자 의견 "비워 놓지 말고 하나면 왼쪽, 하루 지나면 밀면서": 올린 날만 최신부터 왼쪽으로 붙인다.
+              오늘 칸(사진 또는 +)은 늘 맨 왼쪽, 남는 자리는 보이지 않는 칸으로 채워 칸 크기는 7칸 그대로 */}
+          {packWeek(week.data).map((d) => {
+            const today = d.date === week.data![week.data!.length - 1].date;
             const day = Number(d.date.slice(8));
             // 오늘 칸이 비어 있으면 작은 + : 누르면 사진 올리기(12/21)
             const addToday = today && !d.post;
@@ -75,7 +84,7 @@ export default function Me() {
                 accessibilityLabel={addToday ? '오늘 사진 올리기' : `${day}일 ${d.count ? `${d.count}장` : '사진 없음'}`}
                 style={{ flex: 1, gap: 5, alignItems: 'center' }}>
                 <View style={[st.cell, today && { borderColor: theme.primaryText, borderWidth: 1.5 }, addToday && { alignItems: 'center', justifyContent: 'center' }]}>
-                  {d.post && (d.post.text !== undefined ? <TextShot text={d.post.text} paper={d.post.paper} scale={0.22} lines={3} style={{ padding: 3 }} /> : <Image source={{ uri: d.post.photo }} style={StyleSheet.absoluteFill} contentFit="cover" />)}
+                  {d.post && (d.post.text !== undefined ? <TextShot text={d.post.text} paper={d.post.paper} align={d.post.align} scale={0.22} lines={3} style={{ padding: 3 }} /> : <Image source={{ uri: d.post.photo }} style={StyleSheet.absoluteFill} contentFit="cover" />)}
                   {addToday && <Ionicons name="add" size={16} color={theme.primaryText} />}
                   {d.count > 1 && (
                     <View style={st.more}>
@@ -87,6 +96,7 @@ export default function Me() {
               </Pressable>
             );
           })}
+          {week.data && Array.from({ length: 7 - packWeek(week.data).length }, (_, k) => <View key={`gap${k}`} style={{ flex: 1 }} />)}
         </View>
       </View>
 

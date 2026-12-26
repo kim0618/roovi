@@ -1,6 +1,6 @@
 const { chromium } = require(process.env.PW_CORE || 'playwright-core');
 const OUT = process.argv[2]; const IMG = process.argv[3];
-const B = 'http://localhost:8095';
+const B = process.env.E2E_URL || 'http://localhost:8095';
 const log = []; const errors = []; const dialogs = [];
 const ok = (name, cond, extra='') => log.push(`${cond ? 'PASS' : 'FAIL'} ${name}${extra ? ' :: ' + extra : ''}`);
 (async () => {

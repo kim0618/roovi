@@ -1,11 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 
-import { deleteRoom, getRoom, kickMember, leaveRoom, meId, renameRoom, setRoomCover, transferOwner, useQuery } from '@/data/api';
-import { Avatar, confirmAsk, ErrorBox, Loading, notify, Screen, theme } from '@/ui/kit';
+import { deleteRoom, getRoom, getRoomMuted, kickMember, leaveRoom, meId, renameRoom, setRoomCover, setRoomMuted, transferOwner, useQuery } from '@/data/api';
+import { Avatar, confirmAsk, ErrorBox, Loading, notify, Screen, theme, ToggleRow } from '@/ui/kit';
 import { openAvatarSheet } from '@/lib/startUpload';
 import { pushOnce } from '@/lib/nav';
 import { useBackToClose } from '@/lib/backClose';
@@ -28,6 +28,16 @@ export default function RoomSettings() {
   const closeMember = () => setOpenMember(undefined);
   const dismissMember = useBackToClose(!!openMember, closeMember);
   const [coverBusy, setCoverBusy] = useState(false);
+  // 이 룸 알림(12/26): 받아 오기 전 undefined, 이 기능이 없는 DB면 null(스위치 숨김)
+  const [muted, setMuted] = useState<{ room: string; on: boolean | null }>();
+  useEffect(() => {
+    let live = true;
+    void getRoomMuted(id).then((on) => live && setMuted({ room: id, on }));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  const mutedNow = muted?.room === id ? muted.on : undefined;
   const [nameH, setNameH] = useState<number>();
   const coverRef = useRef<ComponentRef<typeof View>>(null);
 
@@ -129,6 +139,26 @@ export default function RoomSettings() {
           isOwner && <Ionicons name="pencil" size={15} color={theme.faint} />
         )}
       </View>
+
+      {/* 이 룸 알림(12/26 이용자 의견 "룸마다 알림을 따로 끌 수 있으면"): 끄면 폰 알림만 안 온다 */}
+      {typeof mutedNow === 'boolean' && (
+        <View style={st.section}>
+          <ToggleRow
+            label="이 룸 알림"
+            desc="끄면 이 룸 소식은 폰 알림으로 오지 않아요. 앱 안 알림에는 그대로 남아요"
+            value={!mutedNow}
+            onChange={async (v) => {
+              setMuted({ room: id, on: !v });
+              try {
+                await setRoomMuted(id, !v);
+              } catch (e) {
+                setMuted({ room: id, on: v });
+                notify(e instanceof Error ? e.message : '바꾸지 못했어요');
+              }
+            }}
+          />
+        </View>
+      )}
 
       {/* 멤버 */}
       <View style={st.section}>

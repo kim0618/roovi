@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useBackToClose } from "@/lib/backClose";
 import { closeConfirm, closeSheet, toastLift, useOverlay } from "@/lib/overlay";
-import { theme } from "@/ui/kit";
+import { theme, webSafeBottom } from "@/ui/kit";
 
 const native = Platform.OS !== "web";
 const PANEL = theme.dark ? "#232227" : theme.bg;
@@ -110,7 +110,8 @@ function Panel({
         style={[
           st.panel,
           {
-            paddingBottom: insets.bottom + 14,
+            // 웹은 홈 바 높이를 브라우저가 직접(env) 계산(12/26 아이폰)
+            paddingBottom: Platform.OS === 'web' ? webSafeBottom(14, 14) : insets.bottom + 14,
             transform: [
               {
                 translateY: t.interpolate({

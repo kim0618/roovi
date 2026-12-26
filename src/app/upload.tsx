@@ -7,9 +7,9 @@ import { useRef, useState, type ComponentRef } from 'react';
 import { Dimensions, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { createTextPost, getMyRooms, getUploadState, uploadPost, useQuery } from '@/data/api';
-import type { Room } from '@/data/types';
+import type { Align, Room } from '@/data/types';
 import { openUploadSheet, pickedPhoto } from '@/lib/startUpload';
-import { Btn, ErrorBox, goBack, INK, Loading, Notice, notify, Polaroid, Screen, T, DEFAULT_PAPER, PaperPicker, paperOf, TextShotInput, theme } from '@/ui/kit';
+import { AlignPicker, Btn, defaultAlign, ErrorBox, goBack, INK, Loading, Notice, notify, Polaroid, Screen, T, DEFAULT_PAPER, PaperPicker, paperOf, TextShotInput, theme } from '@/ui/kit';
 
 const HAND = 'NanumPenScript';
 const MAX = 80;
@@ -39,6 +39,8 @@ export default function Upload() {
   const picked = touched ?? (rooms.data?.length === 1 ? [rooms.data[0].id] : []);
   const [message, setMessage] = useState('');
   const [paper, setPaper] = useState(DEFAULT_PAPER);
+  // 글 정렬(12/26 이용자 의견): 글 카드는 가운데, 사진 밑 한 줄은 오른쪽에서 시작
+  const [align, setAlign] = useState<Align>(() => defaultAlign(textMode));
   const [msgH, setMsgH] = useState(HAND_LINE);
   const line = message.length > 40 ? 26 : HAND_LINE;
   const [busy, setBusy] = useState(false);
@@ -70,8 +72,8 @@ export default function Upload() {
           onPress={async () => {
             setBusy(true);
             try {
-              if (textMode) await createTextPost(picked, message.trim(), paper);
-              else await uploadPost(photo!, picked, message.trim());
+              if (textMode) await createTextPost(picked, message.trim(), paper, align);
+              else await uploadPost(photo!, picked, message.trim(), align);
               // 룸 하나에 올렸으면 그 룸으로 가서 올라간 걸 바로 보여 준다(룸 안에서 올렸으면 그대로 돌아감)
               if (!room && picked.length === 1) router.replace(`/room/${picked[0]}`);
               else goBack();
@@ -95,7 +97,7 @@ export default function Upload() {
           style={st.paper}
           photoBg={paperOf(paper).bg}
           photo={
-            <TextShotInput value={message} onChange={setMessage} label="글 쓰기" placeholder="여기에 적어 주세요" max={MAX} paper={paper} />
+            <TextShotInput value={message} onChange={setMessage} label="글 쓰기" placeholder="여기에 적어 주세요" max={MAX} paper={paper} align={align} />
           }
           caption={
             <View style={st.textFoot}>
@@ -109,6 +111,7 @@ export default function Upload() {
         />
       )}
       {textMode && <PaperPicker value={paper} onChange={setPaper} />}
+      {textMode && <AlignPicker value={align} onChange={setAlign} />}
 
       {/* 폴라로이드: 사진 + 아래 흰 칸에 손글씨 한 줄 */}
       {!textMode && photo && (
@@ -145,7 +148,7 @@ export default function Upload() {
                 accessibilityLabel="한 줄 남기기"
                 spellCheck={false}
                 autoCorrect={false}
-                style={[st.hand, { height: msgH, fontSize: line === HAND_LINE ? 24 : 20, lineHeight: line, fontFamily: fontsLoaded ? HAND : undefined }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none' } as object)]}
+                style={[st.hand, { textAlign: align, height: msgH, fontSize: line === HAND_LINE ? 24 : 20, lineHeight: line, fontFamily: fontsLoaded ? HAND : undefined }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none' } as object)]}
               />
               {!message && <Ionicons name="pencil" size={17} color="rgba(59,47,39,0.55)" />}
               {message.length >= MAX * 0.8 && (
@@ -157,6 +160,8 @@ export default function Upload() {
           }
         />
       )}
+
+      {!textMode && photo && <AlignPicker value={align} onChange={setAlign} />}
 
       {/* 보낼 룸: 공유창처럼 룸 커버 동그라미 */}
       <View style={{ gap: 10 }}>

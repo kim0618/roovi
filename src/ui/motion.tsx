@@ -72,7 +72,8 @@ export function Burst({
             );
           })}
         </View>
-        <Animated.View style={{ transform: [{ scale }] }}>{children}</Animated.View>
+        {/* 12/26 아이콘 아래 숫자·밑줄도 가운데로(이용자 의견: 하트 숫자가 왼쪽으로 붙음) */}
+        <Animated.View style={{ alignItems: 'center', transform: [{ scale }] }}>{children}</Animated.View>
       </View>
     </Pressable>
   );

@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { meId, now, toggleReaction, userById } from '@/data/api';
 import type { Post } from '@/data/types';
 import { formatAgo, formatTime } from '@/lib/day';
-import { Avatar, Photo, Polaroid, PolaroidLine, paperOf, TextShot, theme } from '@/ui/kit';
+import { alignOf, Avatar, Photo, Polaroid, PolaroidLine, paperOf, TextShot, theme } from '@/ui/kit';
 import { Burst, DoubleTap } from '@/ui/motion';
 import { pushOnce } from '@/lib/nav';
 
@@ -18,7 +18,7 @@ const MORE = ['😂', '😮', '😢', '👍', '🎉'];
  * - 크림색 종이 안에 사진, 사진 아래 여백에 한 줄을 손글씨로. 카드마다 아주 살짝 기울기가 다르다
  * - 올린 사람·시각은 사진 왼쪽 위 알약
  * - 반응은 종이 밖 아래 한 줄: 왼쪽 반응한 얼굴, 오른쪽 하트 + 내가 고른 이모지 + 이모지 고르기 + 댓글.
- *   하트는 따로, 이모지는 한 사람이 하나(12/22): 고른 이모지 칸은 많아야 하나, 다른 이모지를 고르면 바꿔 끼운다
+ *   하트는 따로, 이모지는 여러 개 같이(12/26, 전엔 하나만 바꿔 끼움): 내가 남긴 이모지를 모두 나란히(3개부터 작게), 고르기 창은 여러 개 고르도록 열어 둔다
  * - 하트 숫자는 안 보여 준다(10명 룸이라 인기 숫자보다 "누가"가 궁금하다). 얼굴마다 그 사람이 남긴 이모지를 작게 붙이고, 5명부터 +N
  * - 그 아래 최근 댓글 한 줄(이름 + 내용). 누르면 사진 상세
  * room을 주면(홈) 알약에 룸 이름을 붙이고 시각은 "2시간 전"
@@ -35,7 +35,8 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
   const nameOf = (u: string) => (u === meId() ? '나' : userById(u).name);
   const mine = (e: string) => !!p.reactions.find((r) => r.emoji === e)?.userIds.includes(meId());
   const heart = mine('❤️');
-  const myOther = MORE.find(mine);
+  // 12/26 이모지는 여러 개 같이: 내가 남긴 것을 모두 작게 나란히(누르면 그것만 뺀다)
+  const myOthers = MORE.filter(mine);
   const [picking, setPicking] = useState(false);
   // 카드마다 기울기를 조금씩 다르게 (id로 정해서 다시 그려도 같은 각도)
   const tilt = ([...p.id].reduce((a, c) => a + c.charCodeAt(0), 0) % 5) * 0.3 - 0.6;
@@ -50,7 +51,7 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
         <Polaroid
           photo={
             <>
-              {p.textOnly ? <TextShot text={p.message} paper={p.paper} /> : <Photo uri={p.photo} radius={0} />}
+              {p.textOnly ? <TextShot text={p.message} paper={p.paper} align={alignOf(p)} /> : <Photo uri={p.photo} radius={0} />}
               <View style={st.pill} pointerEvents="none">
                 <Avatar user={author} size={20} />
                 <Text style={st.pillName}>{p.authorId === meId() ? '나' : author.name}</Text>
@@ -59,7 +60,7 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
             </>
           }
           photoBg={p.textOnly ? paperOf(p.paper).bg : undefined}
-          caption={<PolaroidLine>{p.textOnly ? ' ' : p.message}</PolaroidLine>}
+          caption={<PolaroidLine align={alignOf(p)}>{p.textOnly ? ' ' : p.message}</PolaroidLine>}
         />
       </DoubleTap>
 
@@ -81,11 +82,11 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
         <Burst on={heart} onPress={() => toggleReaction(p.id, '❤️')} hitSlop={6} accessibilityLabel={heart ? '좋아요 취소' : '좋아요'} style={st.icon}>
           <Ionicons name={heart ? 'heart' : 'heart-outline'} size={24} color={heart ? theme.primaryText : theme.text} />
         </Burst>
-        {myOther && (
-          <Burst key={myOther} on onPress={() => toggleReaction(p.id, myOther)} hitSlop={4} accessibilityLabel={`${myOther} 반응 취소`} style={st.icon}>
-            <Text style={{ fontSize: 20 }}>{myOther}</Text>
+        {myOthers.map((e) => (
+          <Burst key={e} on onPress={() => toggleReaction(p.id, e)} hitSlop={2} accessibilityLabel={`${e} 반응 취소`} style={myOthers.length > 2 ? st.iconSm : st.icon}>
+            <Text style={{ fontSize: myOthers.length > 2 ? 17 : 20 }}>{e}</Text>
           </Burst>
-        )}
+        ))}
         <Pressable onPress={() => setPicking((v) => !v)} hitSlop={6} accessibilityRole="button" accessibilityLabel="반응 고르기" style={st.icon}>
           <Ionicons name={picking ? 'close' : 'happy-outline'} size={23} color={theme.text} />
         </Pressable>
@@ -100,10 +101,8 @@ export function PostCard({ p, room }: { p: Post; room?: { id: string; name: stri
               <Burst
                 key={e}
                 on={mine(e)}
-                onPress={() => {
-                  toggleReaction(p.id, e);
-                  setPicking(false);
-                }}
+                // 12/26 여러 개를 고를 수 있어 고른 뒤에도 열어 둔다(닫기는 X)
+                onPress={() => toggleReaction(p.id, e)}
                 hitSlop={4}
                 accessibilityLabel={`${e} 반응`}
                 style={st.pick}>
@@ -131,6 +130,7 @@ const st = StyleSheet.create({
   pillTime: { color: 'rgba(255,255,255,0.75)', fontSize: 12 },
   bar: { flexDirection: 'row', alignItems: 'center', minHeight: 40, paddingHorizontal: 2 },
   icon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  iconSm: { width: 26, height: 38, alignItems: 'center', justifyContent: 'center' },
   commentN: { color: theme.text, fontSize: 13, fontWeight: '600' },
   faces: { flexDirection: 'row', alignItems: 'center', paddingBottom: 4 },
   face: { borderRadius: 13, borderWidth: 2, borderColor: theme.bg },
