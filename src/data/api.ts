@@ -312,7 +312,7 @@ export async function getRoom(id: string): Promise<RoomDetail> {
 
 // ---------- 사진 상세 ----------
 
-export type PostDetail = { post: Post; room: Room; author: User; date: RecordDate; expiresAt: number; dayPostIds: string[]; authorDayCount: number; inStory: boolean };
+export type PostDetail = { post: Post; room: Room; author: User; date: RecordDate; expiresAt: number; dayPostIds: string[]; /** dayPostIds와 같은 순서의 사진 주소(글만 올린 건 빈 값). 옆 장을 미리 받아 둔다(12/26) */ dayPhotos: string[]; authorDayCount: number; inStory: boolean };
 
 export async function getPost(id: string): Promise<PostDetail> {
   guardNetwork();
@@ -321,14 +321,13 @@ export async function getPost(id: string): Promise<PostDetail> {
   const room = post && db.rooms.find((r) => r.id === post.roomId);
   if (!post || !room || !canView(post, room)) throw new ApiError('사진을 볼 수 없어요. 삭제됐거나 기간이 지났어요.');
   const date = recordDateOf(post.createdAt);
-  const dayPostIds = db.posts
-    .filter((p) => p.roomId === room.id && canView(p, room) && recordDateOf(p.createdAt) === date)
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .map((p) => p.id);
+  const dayPosts = db.posts.filter((p) => p.roomId === room.id && canView(p, room) && recordDateOf(p.createdAt) === date).sort((a, b) => b.createdAt - a.createdAt);
+  const dayPostIds = dayPosts.map((p) => p.id);
+  const dayPhotos = dayPosts.map((p) => (p.textOnly ? '' : p.photo));
   // 올린 사람의 그날 이 룸 사진들: 2장 이상이면 STORY 사진을 고를 수 있다
   const authorDay = db.posts.filter((p) => p.roomId === room.id && p.authorId === post.authorId && canView(p, room) && recordDateOf(p.createdAt) === date);
   const inStory = storyPickOf(authorDay).id === post.id;
-  return wait({ post: scrub(post), room, author: userById(post.authorId), date, expiresAt: expiresAtOf(date), dayPostIds, authorDayCount: authorDay.length, inStory });
+  return wait({ post: scrub(post), room, author: userById(post.authorId), date, expiresAt: expiresAtOf(date), dayPostIds, dayPhotos, authorDayCount: authorDay.length, inStory });
 }
 
 export async function toggleReaction(postId: string, emoji: string) {

@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -34,6 +35,11 @@ export default function PostDetail() {
   useEffect(() => {
     if (q.data) void markPostSeen(id).catch(() => undefined);
   }, [q.data, id]);
+  // 앞·뒤 장 사진을 미리 받아 둔다(넘길 때 사진 칸이 회색으로 깜빡이지 않게)
+  const near = q.data ? [q.data.dayPhotos[q.data.dayPostIds.indexOf(q.data.post.id) - 1], q.data.dayPhotos[q.data.dayPostIds.indexOf(q.data.post.id) + 1]].filter(Boolean).join('|') : '';
+  useEffect(() => {
+    if (near) void Image.prefetch(near.split('|')).catch(() => undefined);
+  }, [near]);
   const [text, setText] = useState('');
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState<string>();
@@ -71,7 +77,18 @@ export default function PostDetail() {
   const lastDay = expiresAt - now() <= DAY;
   const reactors = [...new Set(post.reactions.flatMap((r) => r.userIds))];
   const nameOf = (u: string) => (u === meId() ? '나' : userById(u).name);
-  const go = (to?: string) => to && router.replace(`/post/${to}?from=${idx}`);
+  // 12/26 사용자 "옆으로 넘기면 새로 고침되듯 나타남": 화면을 새로 열지(replace) 않고 주소의 사진 번호만 바꾼다.
+  // 새 사진을 받는 동안에도 앞 사진이 그대로 보이고, 이 화면에서 쓰던 것(댓글·고치기·메뉴)은 비운다
+  const go = (to?: string) => {
+    if (!to) return;
+    setText('');
+    setMenu(false);
+    setEditing(undefined);
+    setCEdit(undefined);
+    setReplyTo(undefined);
+    setZoom(false);
+    router.setParams({ id: to, from: String(idx) });
+  };
   // 옆으로 밀기: 왼쪽으로 밀면 다음, 오른쪽으로 밀면 이전 (세로 스크롤은 그대로)
   const swipe = PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
@@ -342,14 +359,14 @@ export default function PostDetail() {
               </View>
             )}
             {prev && (
-              <Pressable onPress={() => router.replace(`/post/${prev}?from=${idx}`)} accessibilityRole="button" accessibilityLabel="이전 사진" style={[st.side, { left: 0 }]}>
+              <Pressable onPress={() => go(prev)} accessibilityRole="button" accessibilityLabel="이전 사진" style={[st.side, { left: 0 }]}>
                 <View style={st.sideBtn}>
                   <Ionicons name="chevron-back" size={18} color="#fff" />
                 </View>
               </Pressable>
             )}
             {next && (
-              <Pressable onPress={() => router.replace(`/post/${next}?from=${idx}`)} accessibilityRole="button" accessibilityLabel="다음 사진" style={[st.side, { right: 0, alignItems: 'flex-end' }]}>
+              <Pressable onPress={() => go(next)} accessibilityRole="button" accessibilityLabel="다음 사진" style={[st.side, { right: 0, alignItems: 'flex-end' }]}>
                 <View style={st.sideBtn}>
                   <Ionicons name="chevron-forward" size={18} color="#fff" />
                 </View>

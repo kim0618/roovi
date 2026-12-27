@@ -1,6 +1,6 @@
 # 이어 가기 (다른 PC에서 시작할 때)
 
-최종 수정: 2026-12-26
+최종 수정: 2026-12-27
 
 이 문서만 읽으면 어느 PC에서든 지금 위치에서 바로 이어 갈 수 있게 적는다.
 Claude의 메모리는 PC마다 따로라서, **작업 규칙과 현재 위치는 이 문서와 [CLAUDE.md](../CLAUDE.md)가 기준**이다.
@@ -36,7 +36,7 @@ PC에 따로 깔 것(저장소 밖):
 - DB 시험·마이그레이션 도구: `mkdir -p ~/tools/roovi-db && cd ~/tools/roovi-db && npm init -y && npm i embedded-postgres@17.12.0-beta.19 pg` → `DB_TOOLS=~/tools/roovi-db node scripts/db/test.mjs`(12/24 412개), 공용 DB에 입히기 `DB_TOOLS=~/tools/roovi-db node scripts/db/apply-remote.mjs`
 - psql(직접 조회·백업): 이 PC는 PostgreSQL 17 클라이언트 deb를 `~/tools/pg17`에 풀어 `LD_LIBRARY_PATH=$PG/usr/lib/x86_64-linux-gnu $PG/usr/lib/postgresql/17/bin/psql "$SUPABASE_DB_URL"`로 씀(`supabase/.env.db.local`을 `set -a; . 파일; set +a`로 읽음). 아무 psql 17이면 됨
 - 배포: `npx wrangler login`(Cloudflare 계정) 뒤 앱 웹 `WORKER_URL=https://roovis-api.pages.dev scripts/deploy-web.sh`, Worker `cd worker && npx wrangler deploy`. 관리자 웹은 배포 안 함, `bash scripts/admin.sh` → http://127.0.0.1:8096
-- 푸시: GitHub 인증. WSL에선 윈도우 GCM으로 `git -c credential.helper="/mnt/c/Program\ Files/Git/mingw64/bin/git-credential-manager.exe" push`
+- 푸시: GitHub 인증. WSL에선 윈도우 GCM으로 `git -c credential.helper= -c credential.helper='!"/mnt/c/Program Files/Git/mingw64/libexec/git-core/git-credential-manager.exe"' push origin main`(12/27 이 PC 실제 위치는 libexec/git-core)
 - 화면 시험: `npm i -D playwright-core`(저장소에 안 넣음), 아래 "화면 시험"
 
 시험 도우미(12/24 저장소로 옮김):
@@ -120,6 +120,8 @@ node scripts/e2e/responsive.cjs <캡처폴더>   # /dev 화면 전부 × 320·39
 
 **12/26 운영 반영함**: 아래 마이그레이션 6개 적용(apply-remote), 웹 배포(roovis.pages.dev). 운영 시험: T민지·T서준("대학 동기" 룸)으로 글 정렬·이모지 여러 개·댓글 수정·답글·답글 알림·사람 스토리·룸 알림 끄기·나의 일주일·직접 열면 알림 읽음 확인, 시험 글은 지움. **남은 확인: 실제 아이폰에서 하단 탭 터치.**
 
+12/27 사진 상세 옆으로 넘기기 깜빡임 없앰(setParams, 앞·뒤 장 미리 받기), 웹 배포함. 동영상 의견은 보류(02-decisions 12/27).
+
 12/26 밤 ROOMS 카드 옆으로 넘기기(대표 사진이 첫 장, 사진 수만큼 막대 10장까지, 폰은 밀기·PC는 마우스 올리면 < > 화살표, 02-decisions 12/26). 12/26 밤 웹 배포함(아이폰 하단 수정도 같이 운영 반영됨).
 
 12/26 저녁 아이폰 추가 수정(사용자 "하단바가 잘 안 눌리고 밑이 조금 잘림", 배포함, 실제 아이폰 확인 남음): 안전 영역 라이브러리가 웹에서 홈 바·상태 표시줄 높이를 0으로 줘서
@@ -135,7 +137,7 @@ node scripts/e2e/responsive.cjs <캡처폴더>   # /dev 화면 전부 × 320·39
 6. DB 마이그레이션 `20261226050000_comment_reply.sql`: 대댓글(comments.parent_id, 한 단계, 원댓글 쓴 사람에게도 알림)
 7. 웹 배포(마이그레이션 뒤에. 앱은 정렬 칸이 없는 DB면 정렬 없이 돌게 해 둠): 글 정렬 고르기(올리기·고치기, 새 글 기본 = 글 카드 가운데·사진 한 줄 오른쪽, 예전 글은 그대로 글 카드 가운데·사진 한 줄 왼쪽) / 1번 규칙의 앱 쪽(서버 visible_from 그대로, 초대 화면 "오늘 사진도 보여 주기" 뺌, 약관 제2조 4항) / 댓글 고치기(내 댓글 연필 버튼, "수정됨" 표시) / 이모지 여러 개(카드에 나란히, 고르기 창 열어 둠) / ME "나의 일주일" 올린 날만 최신부터 왼쪽으로 / 룸 설정 "이 룸 알림" 스위치 / 대댓글(답글 달기, 들여 쓰기) / 사람 스토리(룸 안 얼굴 누르면 그 사람 7일을 스토리처럼, 새 화면 room/[id]/member/[uid]) / 사진·룸을 직접 열면 그 알림 읽음 / 반응 숫자 가운데 / 댓글 삭제 휴지통 버튼 / 아이폰만 viewport-fit=cover·100dvh(배포 뒤 실제 아이폰에서 하단 탭 확인 필요)
 
-의견 남은 것(사용자가 남겨 둠): STORY 배경 음악
+의견 남은 것(사용자가 남겨 둠): STORY 배경 음악, 동영상 올리기(12/27 보류)
 
 가짜 데이터로 화면 시험할 때: `.env`를 안 읽게 서버 값을 비워 다른 포트로(운영 DB에 안 붙음)
 `EXPO_NO_DOTENV=1 EXPO_PUBLIC_SUPABASE_URL= EXPO_PUBLIC_SUPABASE_KEY= EXPO_PUBLIC_WORKER_URL= npx expo start --web --port 8097 -c`
