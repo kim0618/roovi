@@ -205,7 +205,7 @@ async function render() {
       h('a', { class: open ? 'stat link hot' : 'stat link', href: '#/reports' }, h('span', {}, '처리할 신고'), h('b', {}, String(open)), h('div', { class: 'small faint' }, open ? '신고 탭에서 처리 ›' : '없어요')),
       stat('오늘 활동한 사람', String(td.active), `어제 ${yd.active}명`),
       stat('오늘 올린 사진', String(td.uploads), `어제 ${yd.uploads}장`),
-      stat('오늘 가입', String(td.signups), `전체 ${st.members}명`),
+      stat('오늘 가입', String(td.signups), `전체 ${st.members}명 · 시험 계정 빼고`),
       usageStat(usage)),
     // 제한 스위치는 급할 때 쓰므로 휴대폰에서도 위에 오게 먼저
     h('div', { class: 'cols' },
@@ -749,7 +749,7 @@ async function statsView() {
   app.replaceChildren(
     header('stats'),
     h('div', { class: 'stats' },
-      card('가입자', String(s.members)),
+      card('가입자', String(s.members), '시험 계정(@roovi.test) 빼고'),
       card('7일 동안 활동', String(s.active_7), `가입자의 ${pct(s.active_7, s.members)}`),
       card('30일 동안 활동', String(s.active_30), `가입자의 ${pct(s.active_30, s.members)}`),
       card('7일 동안 올린 사진', String(f.uploads), f.uploaded ? `1명당 ${(f.uploads / f.uploaded).toFixed(1)}장` : '')),
