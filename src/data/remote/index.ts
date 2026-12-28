@@ -315,6 +315,9 @@ const avatarVersion = (key: unknown) => (typeof key === 'string' ? (/\/([0-9a-f]
 type Row = Record<string, unknown>;
 let loadedAt = 0;
 let loading: Promise<void> | undefined;
+/** 반응·댓글 하트를 누른 횟수, 그리고 지금 받기를 시작할 때의 값 */
+let tapSeq = 0;
+let loadSeq = 0;
 // 로그인한 뒤 룸·사진을 한 번이라도 다 받았는지(invalidate와 달리 다시 받는 동안에도 true). 다른 계정으로 바뀌면 다시 false
 let loadedFor = '';
 /** 이 계정 자료를 한 번이라도 다 받았는지. 받기 전엔 룸이 비어 있어 "룸 없음"으로 잘못 판단하지 않게(12/24) */
@@ -337,8 +340,10 @@ export async function sync(force = false): Promise<void> {
   }
   if (!force && Date.now() - loadedAt < 1500) return;
   // 반응을 서버에 맞추는 중엔 다시 받지 않는다(받은 옛 상태가 방금 누른 화면을 덮어 깜빡이지 않게)
-  if (!force && reactJobs.size) return;
-  if (loading) return loading;
+  if (!force && (reactJobs.size || likeJobs.size)) return;
+  // 받는 도중에 하트·반응을 눌렀으면 그 받기는 옛 상태라, 끝난 뒤 한 번 더 받는다(12/28 "하트 누르고 뒤로 가면 반영 안 됨")
+  if (loading) return tapSeq !== loadSeq ? loading.then(() => sync()) : loading;
+  loadSeq = tapSeq;
   loading = load().finally(() => (loading = undefined));
   return loading;
 }
@@ -352,7 +357,7 @@ let alignCol = true;
 const ALIGNS: Align[] = ['left', 'center', 'right'];
 const alignNo = (a?: Align) => (a && alignCol ? { p_align: ALIGNS.indexOf(a) } : {});
 const postCols = () =>
-  `id,room_id,author_id,message,created_at,record_date,expires_at,story_pick,has_photo,paper${alignCol ? ',text_align' : ''},reactions(user_id,emoji,created_at),comments(id,author_id,body,created_at${alignCol ? ',edited_at,parent_id' : ''})`;
+  `id,room_id,author_id,message,created_at,record_date,expires_at,story_pick,has_photo,paper${alignCol ? ',text_align' : ''},reactions(user_id,emoji,created_at),comments(id,author_id,body,created_at${alignCol ? ',edited_at,parent_id,comment_likes(user_id)' : ''})`;
 async function loadPosts() {
   const q = () =>
     allRows((from, to) =>
@@ -402,7 +407,7 @@ async function load() {
     // 보이는 7일치(RLS가 거름). 반응·댓글도 차단한 사람 것은 RLS가 뺀다
     loadPosts(),
     supabase.from('profiles').select('id,name,color,photo_key'),
-    supabase.from('notifications').select('id,kind,room_id,post_id,actor_id,record_date,created_at,read_at').order('created_at', { ascending: false }).limit(200),
+    supabase.from('notifications').select('id,kind,room_id,post_id,actor_id,record_date,created_at,read_at,comment_id').order('created_at', { ascending: false }).limit(200),
     supabase.from('blocks').select('blocked_id'),
     supabase.from('story_saves').select('room_id,record_date'),
     supabase.from('room_reads').select('room_id,seen_at'),
@@ -452,10 +457,22 @@ async function load() {
       ...(p.text_align != null ? { align: ALIGNS[Number(p.text_align)] } : {}),
       reactions: [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds })),
       comments: ((p.comments as Row[]) ?? [])
-        .map((c) => ({ id: String(c.id), authorId: String(c.author_id), text: String(c.body), createdAt: ms(c.created_at as string), ...(c.edited_at ? { edited: true } : {}), ...(c.parent_id ? { parentId: String(c.parent_id) } : {}) }))
+        .map((c) => ({ id: String(c.id), authorId: String(c.author_id), text: String(c.body), createdAt: ms(c.created_at as string), ...(c.edited_at ? { edited: true } : {}), ...(c.parent_id ? { parentId: String(c.parent_id) } : {}), likes: ((c.comment_likes as Row[]) ?? []).map((l) => String(l.user_id)) }))
         .sort((a, b) => a.createdAt - b.createdAt),
     };
   });
+  // 받는 동안 누른 것: 받은 옛 상태 위에 지금 원하는 상태를 다시 얹고, 다음 읽기 때 서버에서 새로 받게 한다
+  const tapped = tapSeq !== loadSeq;
+  if (tapped) {
+    for (const [postId, want] of reactWant) {
+      const post = remoteDb.posts.find((x) => x.id === postId);
+      if (post) for (const [e, v] of want) setMine(post, e, v);
+    }
+    for (const [commentId, on] of likeWant) {
+      const c = remoteDb.posts.flatMap((x) => x.comments).find((x) => x.id === commentId);
+      if (c) c.likes = on ? [...new Set([...(c.likes ?? []), session.userId])] : (c.likes ?? []).filter((u) => u !== session.userId);
+    }
+  }
   remoteDb.blocked = must(blocks as { data: Row[] | null; error: unknown }).map((b) => String(b.blocked_id));
   remoteDb.storySaves = Object.fromEntries(must(saves as { data: Row[] | null; error: unknown }).map((x) => [`${x.room_id}:${x.record_date}`, true as const]));
   remoteDb.reports = must(reports as { data: Row[] | null; error: unknown }).map((r) => ({
@@ -475,7 +492,7 @@ async function load() {
   remoteDb.notifications = must(notes as { data: Row[] | null; error: unknown }).map(noteOf);
   remoteDb.quota = { used: upload.used, limit: upload.limit };
   remoteDb.scenario = { ...remoteDb.scenario, uploadBlocked: upload.blocked };
-  loadedAt = Date.now();
+  loadedAt = tapped ? 0 : Date.now();
   loadedFor = session.userId;
   afterLoad?.();
 }
@@ -499,6 +516,9 @@ function noteOf(n: Row): AppNotification {
   } else if (kind === 'comment') {
     const last = [...(post?.comments ?? [])].reverse().find((c) => c.authorId === actorId);
     text = last ? `${actor}님이 댓글을 남겼어요: ${last.text}` : `${actor}님이 댓글을 남겼어요`;
+  } else if (kind === 'comment_like') {
+    const c = post?.comments.find((x) => x.id === String(n.comment_id ?? ''));
+    text = c ? `${actor}님이 내 댓글을 좋아해요: ${c.text}` : `${actor}님이 내 댓글을 좋아해요`;
   } else if (kind === 'joined') text = actorId === session.userId ? `${room}에 들어왔어요` : `${actor}님이 ${room}에 들어왔어요`;
   else if (kind === 'expiring' && date) {
     // 문구는 볼 때 기준(12/24: 전날 받은 알림이 다음 날에도 "내일 사라져요"로 남아 있었음). 지났으면 "사라졌어요", 자정이 지났으면 "오늘"
@@ -545,6 +565,7 @@ export function toggleReaction(postId: string, emoji: string): Promise<void> {
   if (!sent.has(emoji)) sent.set(emoji, false);
   // 12/26 이모지는 여러 개 같이(전엔 하나만, 다른 것을 누르면 바꿔 끼움): 누른 것만 켜고 끈다
   const on = !mineOf(emoji);
+  tapSeq += 1;
   setMine(post, emoji, on);
   want.set(emoji, on);
   loadedAt = Date.now();
@@ -577,6 +598,48 @@ export function toggleReaction(postId: string, emoji: string): Promise<void> {
     }
   })();
   reactJobs.set(postId, job);
+  return job;
+}
+
+/**
+ * 댓글 하트(12/28): 반응과 같은 방식. 누르는 순간 화면을 바꾸고, 서버에는 댓글마다 한 줄로 마지막으로 원한 상태만 맞춘다
+ */
+const likeWant = new Map<string, boolean>();
+const likeJobs = new Map<string, Promise<void>>();
+export function toggleCommentLike(commentId: string): Promise<void> {
+  const c = remoteDb.posts.flatMap((p) => p.comments).find((x) => x.id === commentId);
+  const me = session.userId;
+  if (!c || !me) return Promise.resolve();
+  const on = !(c.likes ?? []).includes(me);
+  tapSeq += 1;
+  c.likes = on ? [...(c.likes ?? []), me] : (c.likes ?? []).filter((u) => u !== me);
+  likeWant.set(commentId, on);
+  loadedAt = Date.now();
+  const running = likeJobs.get(commentId);
+  if (running) return running;
+  const job = (async () => {
+    // 처음 누르기 전 서버 상태는 누르기 전 화면 상태
+    let sent = !on;
+    try {
+      for (;;) {
+        const want = likeWant.get(commentId)!;
+        if (want === sent) break;
+        const r = want
+          ? await supabase.from('comment_likes').insert({ comment_id: commentId })
+          : await supabase.from('comment_likes').delete().eq('comment_id', commentId).eq('user_id', me);
+        if (r.error && !(want && (r.error as { code?: string }).code === '23505')) throw toError(r.error);
+        sent = want;
+      }
+      loadedAt = Date.now();
+    } catch (err) {
+      invalidate();
+      throw err;
+    } finally {
+      likeJobs.delete(commentId);
+      likeWant.delete(commentId);
+    }
+  })();
+  likeJobs.set(commentId, job);
   return job;
 }
 

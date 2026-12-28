@@ -2,14 +2,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { Animated, Easing, KeyboardAvoidingView, PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getRoom, markPostSeen, meId, useQuery } from '@/data/api';
+import { addComment, getRoom, markPostSeen, meId, useQuery } from '@/data/api';
 import { formatTime, recordDateOf, shortLabel, weekdayOf } from '@/lib/day';
 import { pushOnce } from '@/lib/nav';
-import { alignOf, Avatar, ErrorBox, goBack, Loading, Screen, TextShot, webSafeBottom } from '@/ui/kit';
+import { alignOf, Avatar, ErrorBox, goBack, Loading, notify, Screen, TextShot, useWebKeyboardInset, webSafeBottom } from '@/ui/kit';
 
 /**
  * 사람 스토리 (12/26 이용자 의견 "스토리 기능", 사용자 "룸 들어가서 사람 누르면 스토리처럼"):
@@ -17,7 +17,7 @@ import { alignOf, Avatar, ErrorBox, goBack, Loading, Screen, TextShot, webSafeBo
  * - 오래된 것부터, 장 수만큼 위 진행 막대. 한 장 5초 뒤 자동으로 다음 장, 누르고 있으면 멈춤
  * - 오른쪽(70%)을 누르거나 왼쪽으로 밀면 다음, 왼쪽(30%)을 누르거나 오른쪽으로 밀면 이전
  * - 그 사람의 마지막 장 다음은 멤버 줄 순서로 다음 사람(올린 게 있는 사람만), 마지막 사람이면 닫힘
- * - 아래: 한 줄 글, "댓글·반응" 누르면 사진 상세. 본 사진의 알림은 읽음
+ * - 아래: 한 줄 글, 댓글 칸(12/28 사용자 "스토리에서 바로 댓글": 쓰는 동안 멈춤, 보내면 그 자리에 남음), 말풍선(숫자)은 사진 상세. 본 사진의 알림은 읽음
  * 보는 범위는 룸 화면과 같다(들어온 시각·차단·신고 거름은 getRoom이 이미 함)
  */
 const SHOW_MS = 5000;
@@ -35,6 +35,12 @@ function MemberStory({ id, uid }: { id: string; uid: string }) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [progress] = useState(() => new Animated.Value(0));
   const held = useRef(false);
+  // 댓글 칸(12/28): 쓰는 동안은 장이 넘어가지 않는다
+  const [text, setText] = useState('');
+  const [typing, setTyping] = useState(false);
+  const [sending, setSending] = useState(false);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const kb = useWebKeyboardInset();
 
   // 이 룸에서 이 사람이 올린 것(오래된 것부터), 그리고 올린 게 있는 사람들 순서(멤버 줄 순서)
   const data = useMemo(() => {
@@ -81,6 +87,8 @@ function MemberStory({ id, uid }: { id: string; uid: string }) {
   }, [post?.id]);
   // 누르고 있으면 멈추고, 떼면 남은 만큼 이어서
   const hold = (on: boolean) => {
+    // 댓글을 쓰는 중이면 손을 떼도 이어 가지 않는다
+    if (!on && typing) return;
     held.current = on;
     if (on) progress.stopAnimation();
     else progress.stopAnimation((v) => run(v));
@@ -102,10 +110,31 @@ function MemberStory({ id, uid }: { id: string; uid: string }) {
   if (q.error || !data) return <Screen title="스토리">{<ErrorBox message={q.error ?? ''} />}</Screen>;
   if (!post || !data.user) return <Screen title="스토리">{<ErrorBox message="최근 7일 동안 올린 사진이 없어요" />}</Screen>;
   const name = data.user.id === meId() ? '나' : data.user.name;
+  const focus = (on: boolean) => {
+    setTyping(on);
+    held.current = on;
+    if (on) progress.stopAnimation();
+    else progress.stopAnimation((v) => run(v));
+  };
+  const send = async () => {
+    const t = text.trim();
+    if (!t || sending) return;
+    setSending(true);
+    try {
+      await addComment(post.id, t);
+      setText('');
+      inputRef.current?.blur();
+      notify('댓글을 남겼어요');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '댓글을 남기지 못했어요');
+    } finally {
+      setSending(false);
+    }
+  };
   const date = recordDateOf(post.createdAt);
 
   return (
-    <View style={st.root}>
+    <KeyboardAvoidingView style={st.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS !== 'web'}>
       <Stack.Screen options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
       <View style={StyleSheet.absoluteFill} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })} {...swipe.panHandlers}>
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -124,8 +153,8 @@ function MemberStory({ id, uid }: { id: string; uid: string }) {
           )}
         </View>
         <View style={[StyleSheet.absoluteFill, { flexDirection: 'row' }]}>
-          <Pressable style={{ flex: 3 }} onPress={() => go(page - 1)} onPressIn={() => hold(true)} onPressOut={() => hold(false)} accessibilityRole="button" accessibilityLabel="이전" />
-          <Pressable style={{ flex: 7 }} onPress={() => go(page + 1)} onPressIn={() => hold(true)} onPressOut={() => hold(false)} accessibilityRole="button" accessibilityLabel="다음" />
+          <Pressable style={{ flex: 3 }} onPress={() => (typing ? inputRef.current?.blur() : go(page - 1))} onPressIn={() => hold(true)} onPressOut={() => hold(false)} accessibilityRole="button" accessibilityLabel="이전" />
+          <Pressable style={{ flex: 7 }} onPress={() => (typing ? inputRef.current?.blur() : go(page + 1))} onPressIn={() => hold(true)} onPressOut={() => hold(false)} accessibilityRole="button" accessibilityLabel="다음" />
         </View>
       </View>
 
@@ -163,21 +192,43 @@ function MemberStory({ id, uid }: { id: string; uid: string }) {
       {/* 아래: 한 줄 + 댓글·반응(사진 상세로) */}
       {!post.textOnly && <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.7)']} style={st.bottomShade} pointerEvents="none" />}
       {/* 웹은 맨 아래에 홈 바 높이(env)만큼 빈 칸(12/26 아이폰: 아래 버튼이 홈 바에 겹침). SafeAreaView에 여백을 직접 주면 자기 계산값으로 덮는다 */}
-      <SafeAreaView edges={Platform.OS === 'web' ? [] : ['bottom']} style={st.bottom} pointerEvents="box-none">
+      <SafeAreaView edges={Platform.OS === 'web' ? [] : ['bottom']} style={[st.bottom, kb > 0 && { bottom: kb }]} pointerEvents="box-none">
         {!!post.message && !post.textOnly && (
           <Text style={st.msg} pointerEvents="none">
             {post.message}
           </Text>
         )}
-        <Pressable onPress={() => pushOnce(`/post/${post.id}`)} accessibilityRole="button" style={st.open}>
-          <Ionicons name="chatbubble-outline" size={16} color="#FFFFFF" />
-          <Text style={st.openText}>
-            댓글·반응{post.comments.length ? ` ${post.comments.length}` : ''}
-          </Text>
-        </Pressable>
-        {Platform.OS === 'web' && <View style={{ height: webSafeBottom(0), marginTop: -12 }} pointerEvents="none" />}
+        <View style={st.sendRow}>
+          <View style={st.inputBox}>
+            <TextInput
+              ref={inputRef}
+              value={text}
+              onChangeText={setText}
+              onFocus={() => focus(true)}
+              onBlur={() => focus(false)}
+              onSubmitEditing={send}
+              submitBehavior="submit"
+              maxLength={200}
+              placeholder={data.user.id === meId() ? '댓글 남기기' : `${name}님에게 댓글 남기기`}
+              placeholderTextColor={WHITE_SUB}
+              accessibilityLabel="댓글 남기기"
+              enterKeyHint="send"
+              style={[st.input, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+            />
+            {!!text.trim() && (
+              <Pressable onPress={send} disabled={sending} hitSlop={6} accessibilityRole="button" accessibilityLabel="보내기" style={[st.send, sending && { opacity: 0.5 }]}>
+                <Ionicons name="arrow-up" size={15} color="#000000" />
+              </Pressable>
+            )}
+          </View>
+          <Pressable onPress={() => pushOnce(`/post/${post.id}`)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`댓글·반응 보기${post.comments.length ? ` ${post.comments.length}개` : ''}`} style={st.open}>
+            <Ionicons name="chatbubble-outline" size={19} color="#FFFFFF" />
+            {post.comments.length > 0 && <Text style={st.openText}>{post.comments.length}</Text>}
+          </Pressable>
+        </View>
+        {Platform.OS === 'web' && !kb && <View style={{ height: webSafeBottom(0), marginTop: -12 }} pointerEvents="none" />}
       </SafeAreaView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -195,6 +246,10 @@ const st = StyleSheet.create({
   bottomShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 200 },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingBottom: 14, gap: 12 },
   msg: { color: '#FFFFFF', fontSize: 15 },
-  open: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 14, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.16)' },
-  openText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  sendRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  inputBox: { flex: 1, flexDirection: 'row', alignItems: 'center', height: 36, paddingLeft: 14, paddingRight: 3, borderRadius: 18, borderWidth: 1, borderColor: 'rgba(255,255,255,0.55)', backgroundColor: 'rgba(0,0,0,0.25)' },
+  input: { flex: 1, color: '#FFFFFF', fontSize: 14, paddingVertical: 0, height: 34 },
+  send: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  open: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 36, paddingHorizontal: 2 },
+  openText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
 });

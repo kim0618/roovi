@@ -440,7 +440,7 @@ export function Screen({
  * 웹에서 자판이 가린 높이. 안드로이드 크롬은 아래 설정(interactive-widget)으로 화면이 줄어 0이 되고,
  * 그 설정을 모르는 브라우저(아이폰 사파리 등)는 자판이 화면을 덮기만 해서 아래 버튼이 가려진다(12/22 여러 명 시험): 그만큼 버튼 칸을 올린다
  */
-function useWebKeyboardInset() {
+export function useWebKeyboardInset() {
   const [inset, setInset] = useState(0);
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.visualViewport) return;

@@ -20,6 +20,7 @@ const RAYS = 8;
 export function Burst({
   on,
   onPress,
+  onLongPress,
   children,
   style,
   hitSlop,
@@ -29,6 +30,8 @@ export function Burst({
 }: {
   on: boolean;
   onPress: () => void;
+  /** 꾹 누르기(12/28 댓글 하트: 누른 사람 보기) */
+  onLongPress?: () => void;
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
   hitSlop?: number;
@@ -50,7 +53,7 @@ export function Burst({
     }
   };
   return (
-    <Pressable onPress={press} hitSlop={hitSlop} accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ selected: on }} style={style}>
+    <Pressable onPress={press} onLongPress={onLongPress} hitSlop={hitSlop} accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ selected: on }} style={style}>
       <View style={{ alignItems: 'center', justifyContent: 'center' }}>
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
           {Array.from({ length: RAYS }).map((_, i) => {

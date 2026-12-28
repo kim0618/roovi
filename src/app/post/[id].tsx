@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { addComment, blockUser, deleteComment, deletePost, editComment, editPost, getPost, markPostSeen, meId, now, setStoryPost, toggleReaction, useQuery, userById } from '@/data/api';
+import { addComment, blockUser, deleteComment, deletePost, editComment, editPost, getPost, markPostSeen, meId, now, setStoryPost, toggleCommentLike, toggleReaction, useQuery, userById } from '@/data/api';
 import { formatAgo, formatTime, recordDateOf, shortLabel, weekdayOf } from '@/lib/day';
 import { AlignPicker, alignOf, Avatar, confirmAsk, ErrorBox, goBack, notify, Photo, Polaroid, PolaroidLine, Screen, Skeleton, paperOf, TextShot, TextShotInput, theme } from '@/ui/kit';
 import type { Align } from '@/data/types';
@@ -51,6 +51,7 @@ export default function PostDetail() {
   // 답글 다는 중인 댓글(12/26 대댓글)
   const [replyTo, setReplyTo] = useState<{ id: string; name: string }>();
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const lastTap = useRef<{ id: string; at: number }>(undefined);
   const startReply = (id: string, name: string) => {
     setReplyTo({ id, name });
     inputRef.current?.focus();
@@ -110,6 +111,28 @@ export default function PostDetail() {
         ))}
       </View>,
     );
+  // 댓글 하트(12/28): 하트를 누르면 켜고 끄고, 댓글 글을 두 번 누르면 켠다. 하트를 꾹 누르면 누른 사람
+  const likeComment = (id: string) => toggleCommentLike(post.id, id).catch((e) => notify(e instanceof Error ? e.message : '하트를 남기지 못했어요'));
+  // 두 번 누르기는 사진처럼 켜기만 한다(끄기는 하트 버튼으로)
+  const tapComment = (id: string, t: number) => {
+    if (lastTap.current?.id === id && t - lastTap.current.at < 320) {
+      lastTap.current = undefined;
+      if (!post.comments.find((x) => x.id === id)?.likes?.includes(meId())) likeComment(id);
+    } else lastTap.current = { id, at: t };
+  };
+  const showLikers = (likes: string[]) =>
+    likes.length > 0 &&
+    showSheet(
+      <View style={{ paddingHorizontal: 20, paddingBottom: 6, gap: 14 }}>
+        <Text style={st.sheetTitle}>좋아요</Text>
+        {likes.map((u) => (
+          <View key={u} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Avatar user={userById(u)} size={36} />
+            <Text style={[st.cName, { flex: 1, fontSize: 15 }]}>{nameOf(u)}</Text>
+          </View>
+        ))}
+      </View>,
+    );
   const send = async () => {
     if (!text.trim()) return;
     await addComment(post.id, text.trim(), replyTo?.id);
@@ -151,7 +174,9 @@ export default function PostDetail() {
                   </View>
                 ) : (
                   <>
-                    <Text style={st.cText}>{c.text}</Text>
+                    <Text style={st.cText} onPress={(e) => tapComment(c.id, e.timeStamp)} suppressHighlighting>
+                      {c.text}
+                    </Text>
                     {/* 12/26 대댓글: 누르면 아래 입력 칸이 이 댓글에 답글을 단다(답글에 달아도 같은 원댓글 아래로) */}
                     <Text onPress={() => startReply(c.id, c.authorId === meId() ? '나' : u.name)} accessibilityRole="button" style={st.cReply}>
                       답글 달기
@@ -171,6 +196,16 @@ export default function PostDetail() {
                   <Ionicons name="trash-outline" size={17} color={theme.sub} />
                 </Pressable>
               )}
+              {cEdit?.id !== c.id && (() => {
+                const likes = c.likes ?? [];
+                const on = likes.includes(meId());
+                return (
+                  <Burst on={on} onPress={() => likeComment(c.id)} onLongPress={() => showLikers(likes)} hitSlop={6} size={26} accessibilityLabel={on ? '댓글 하트 취소' : '댓글에 하트'} style={st.cLike}>
+                    <Ionicons name={on ? 'heart' : 'heart-outline'} size={15} color={on ? theme.primaryText : theme.faint} />
+                    <Text style={[st.cLikeN, on && { color: theme.primaryText }]}>{likes.length || ' '}</Text>
+                  </Burst>
+                );
+              })()}
             </View>
           );
   };
@@ -255,7 +290,7 @@ export default function PostDetail() {
             style={[st.input, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none', paddingTop: 12, lineHeight: 20 } as object)]}
           />
           <Pressable onPress={send} disabled={!text.trim()} accessibilityRole="button" accessibilityLabel="보내기" style={[st.send, !text.trim() && { opacity: 0.35 }]}>
-            <Ionicons name="arrow-up" size={18} color="#fff" />
+            <Ionicons name="arrow-up" size={16} color="#fff" />
           </Pressable>
         </View>
         </View>
@@ -491,6 +526,8 @@ const st = StyleSheet.create({
   sideBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
   editBox: { borderRadius: 14, backgroundColor: theme.fill, paddingHorizontal: 14, height: 46, justifyContent: 'center' },
   editInput: { color: theme.text, fontSize: 16, paddingVertical: 0, height: 44 },
+  cLike: { width: 28, marginTop: -2, marginRight: -6, alignItems: 'center' },
+  cLikeN: { color: theme.faint, fontSize: 10, fontWeight: '600', lineHeight: 12, textAlign: 'center' },
   cReply: { color: theme.faint, fontSize: 12, fontWeight: '600', marginTop: 2, alignSelf: 'flex-start' },
   replyBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 },
   replyBarText: { flex: 1, color: theme.sub, fontSize: 12 },
@@ -508,7 +545,7 @@ const st = StyleSheet.create({
   cName: { color: theme.text, fontSize: 14, fontWeight: '700' },
   cTime: { color: theme.faint, fontSize: 12, fontWeight: '400' },
   cText: { color: theme.text, fontSize: 14, lineHeight: 20 },
-  inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 46, paddingLeft: 16, paddingRight: 5, borderRadius: 23, backgroundColor: theme.fill },
-  input: { flex: 1, color: theme.text, fontSize: 15, paddingVertical: 0, height: 44 },
-  send: { width: 36, height: 36, borderRadius: 18, backgroundColor: theme.primary, alignItems: 'center', justifyContent: 'center' },
+  inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 42, paddingLeft: 16, paddingRight: 5, borderRadius: 21, backgroundColor: theme.fill },
+  input: { flex: 1, color: theme.text, fontSize: 15, paddingVertical: 0, height: 40 },
+  send: { width: 32, height: 32, borderRadius: 16, backgroundColor: theme.primary, alignItems: 'center', justifyContent: 'center' },
 });

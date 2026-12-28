@@ -7,7 +7,7 @@ import { sendPush, type PushSub } from './webpush';
 type Row = PushSub & {
   id: string;
   user_id: string;
-  kind: 'new_post' | 'reaction' | 'comment' | 'expiring' | 'joined';
+  kind: 'new_post' | 'reaction' | 'comment' | 'expiring' | 'joined' | 'comment_like';
   room_id: string;
   room_name: string;
   post_id: string | null;
@@ -51,6 +51,12 @@ export function messageOf(group: Row[]): PushMessage {
     const whoC = actors.length > 1 ? `${lead}님 외 ${actors.length - 1}명이` : `${lead}님이`;
     const body = group.length > 1 ? `${whoC} 댓글 ${group.length}개를 남겼어요${text}` : `${whoC} 댓글을 남겼어요${text}`;
     return { title: n.room_name, body, url: last.post_id ? `/post/${last.post_id}` : room, tag };
+  }
+  // 댓글 하트(12/28): "OO님이 내 댓글을 좋아해요: 댓글", 여러 개면 "OO님 외 N명이 내 댓글을 좋아해요"
+  if (n.kind === 'comment_like') {
+    const text = group.length === 1 && n.comment ? `: ${n.comment.length > 60 ? n.comment.slice(0, 60) + '…' : n.comment}` : '';
+    const posts = new Set(group.map((g) => g.post_id));
+    return { title: n.room_name, body: `${who} 내 댓글을 좋아해요${text}`, url: posts.size === 1 && n.post_id ? `/post/${n.post_id}` : room, tag };
   }
   if (n.kind === 'joined') return { title: n.room_name, body: `${who} 들어왔어요`, url: room, tag };
   // expiring

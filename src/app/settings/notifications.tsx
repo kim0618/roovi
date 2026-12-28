@@ -49,7 +49,7 @@ export default function NotificationSettings() {
 
   const rows: { icon: Icon; label: string; desc: string; k: keyof NotifyPrefs }[] = [
     { icon: 'images-outline', label: '새 사진', desc: '룸에 새 사진이 올라오면', k: 'new_post' },
-    { icon: 'heart-outline', label: '반응·댓글', desc: '내 사진에 반응이나 댓글이 달리면', k: 'reaction' },
+    { icon: 'heart-outline', label: '반응·댓글', desc: '내 사진·댓글에 반응이나 댓글이 달리면', k: 'reaction' },
     { icon: 'hourglass-outline', label: '사라지기 하루 전', desc: '기록이 사라지기 전에 저장할 수 있게', k: 'expiring' },
   ];
   const canPush = push === 'on' || push === 'off';

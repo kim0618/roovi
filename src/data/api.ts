@@ -350,6 +350,19 @@ export async function toggleReaction(postId: string, emoji: string) {
   changed();
 }
 
+/** 댓글 하트 켜고 끄기(12/28) */
+export async function toggleCommentLike(postId: string, commentId: string) {
+  if (REMOTE) {
+    const job = R.toggleCommentLike(commentId);
+    changed();
+    return write(() => job);
+  }
+  const c = db.posts.find((p) => p.id === postId)?.comments.find((x) => x.id === commentId);
+  if (!c) return;
+  c.likes = (c.likes ?? []).includes(db.ME) ? (c.likes ?? []).filter((u) => u !== db.ME) : [...(c.likes ?? []), db.ME];
+  changed();
+}
+
 export async function addComment(postId: string, text: string, parentId?: string) {
   if (REMOTE) return write(() => R.addComment(postId, text, parentId));
   const post = db.posts.find((p) => p.id === postId)!;

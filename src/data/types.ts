@@ -30,7 +30,8 @@ export type Room = {
 export type Reaction = { emoji: string; userIds: string[] };
 
 /** edited: 쓴 사람이 고친 댓글(12/26, 화면에 "수정됨"). parentId: 답글이면 원댓글(12/26, 한 단계만) */
-export type Comment = { id: string; authorId: string; text: string; createdAt: number; edited?: boolean; parentId?: string };
+/** likes: 하트 누른 사람들(12/28 댓글 하트) */
+export type Comment = { id: string; authorId: string; text: string; createdAt: number; edited?: boolean; parentId?: string; likes?: string[] };
 
 export type Post = {
   id: string;
@@ -67,7 +68,7 @@ export type Invite = {
   revoked?: boolean;
 };
 
-export type NotificationKind = 'new_post' | 'reaction' | 'comment' | 'expiring' | 'joined';
+export type NotificationKind = 'new_post' | 'reaction' | 'comment' | 'expiring' | 'joined' | 'comment_like';
 
 export type AppNotification = {
   id: string;

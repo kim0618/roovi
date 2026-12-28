@@ -142,6 +142,11 @@ node scripts/e2e/responsive.cjs <캡처폴더>   # /dev 화면 전부 × 320·39
 가짜 데이터로 화면 시험할 때: `.env`를 안 읽게 서버 값을 비워 다른 포트로(운영 DB에 안 붙음)
 `EXPO_NO_DOTENV=1 EXPO_PUBLIC_SUPABASE_URL= EXPO_PUBLIC_SUPABASE_KEY= EXPO_PUBLIC_WORKER_URL= npx expo start --web --port 8097 -c`
 
+### 12/28 댓글 하트·사람 스토리 댓글 칸 (운영 반영 끝)
+
+- 댓글 하트(하트만, 두 번 누르면 켜기, 꾹 누르면 누른 사람), 알림 `comment_like`. 사람 스토리 아래에서 바로 댓글. 11-server.md "댓글 하트", 06-design.md 12/28 절
+- 12/28 DB 공용 적용 → Worker → 앱 웹 운영 배포. 개발 서버에서 T서준 → T민지 댓글 하트·알림, T민지 스토리 댓글 확인
+
 ## 3. 다음에 할 일 (순서대로)
 
 1. ~~기본 다크·메인 컬러 확정~~ (12/14: 기본 다크, 루비 B안. 밝은 화면은 남겨 두고 나중에 맞춤)
